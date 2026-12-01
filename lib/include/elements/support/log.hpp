@@ -32,7 +32,8 @@
 namespace cycfi::elements
 {
    // Bounded, drop-on-full frontend so logging can never block the caller.
-   struct log_frontend_options
+   // The options derive from quill's own, as quill 14 requires.
+   struct log_frontend_options : quill::FrontendOptions
    {
       static constexpr quill::QueueType queue_type =
          quill::QueueType::BoundedDropping;

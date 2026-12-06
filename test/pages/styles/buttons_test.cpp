@@ -8,6 +8,7 @@
    copy them to docs/modules/ROOT/images/styles/ to update the page.
 =============================================================================*/
 #include "test_support.hpp"
+#include <array>
 #include <string>
 
 namespace colors = cycfi::artist::colors;
@@ -71,6 +72,81 @@ TEST_CASE("buttons style page: snippets", "[buttons_style_page]")
    CHECK(transport.value());
    (void) ok;
    (void) mute;
+}
+
+// Every setter in the page's table, held to what the styler then reports.
+TEST_CASE("buttons style page: every setter", "[buttons_style_page]")
+{
+   using bs = default_button_styler;
+   auto const st = button_styler{"x"};
+   auto const c = colors::gold;
+
+   SECTION("size and colors")
+   {
+      CHECK(st.size(1.5f).get_size() == 1.5f);
+      CHECK(st.body_color(c).get_body_color() == c);
+      CHECK(st.active_body_color(c).get_active_body_color() == c);
+      CHECK(st.text_color(c).get_text_color() == c);
+      CHECK(st.icon_color(c).get_icon_color() == c);
+   }
+   SECTION("icon")
+   {
+      auto const with_icon = st.icon(icons::floppy);
+      CHECK(with_icon.get_icon() == icons::floppy);
+      // On the right of the label, unless an earlier call placed it.
+      CHECK(with_icon.get_icon_placement() == bs::icon_right);
+      CHECK(with_icon.icon_left().get_icon_placement() == bs::icon_left);
+      CHECK(with_icon.icon_right().get_icon_placement() == bs::icon_right);
+   }
+   SECTION("alignment and margin")
+   {
+      CHECK(st.align_left().get_label_alignment() == bs::align_left);
+      CHECK(st.align_center().get_label_alignment() == bs::align_center);
+      CHECK(st.align_right().get_label_alignment() == bs::align_right);
+      rect const m{1, 2, 3, 4};
+      CHECK(st.margin(m).get_margin() == m);
+   }
+
+   // The radii of the corners: top left, top right, bottom right and
+   // bottom left.
+   auto corners = [](auto const& styler)
+   {
+      return std::array<float, 4>{
+         styler.get_corner_radius_top_left()
+       , styler.get_corner_radius_top_right()
+       , styler.get_corner_radius_bottom_right()
+       , styler.get_corner_radius_bottom_left()
+      };
+   };
+   using radii = std::array<float, 4>;
+
+   SECTION("corner radius")
+   {
+      CHECK(corners(st.corner_radius(6)) == radii{6, 6, 6, 6});
+      CHECK(corners(st.corner_radius(1, 2, 3, 4)) == radii{1, 2, 3, 4});
+   }
+   SECTION("rounded halves")
+   {
+      // The other corners are square, no earlier call having set them.
+      CHECK(corners(st.rounded_top(6)) == radii{6, 6, 0, 0});
+      CHECK(corners(st.rounded_bottom(6)) == radii{0, 0, 6, 6});
+      CHECK(corners(st.rounded_left(6)) == radii{6, 0, 0, 6});
+      CHECK(corners(st.rounded_right(6)) == radii{0, 6, 6, 0});
+
+      // With no radius given, the theme's.
+      float const r = get_theme().button_corner_radius;
+      CHECK(corners(st.rounded_top()) == radii{r, r, 0, 0});
+      CHECK(corners(st.rounded_bottom()) == radii{0, 0, r, r});
+      CHECK(corners(st.rounded_left()) == radii{r, 0, 0, r});
+      CHECK(corners(st.rounded_right()) == radii{0, r, r, 0});
+   }
+   SECTION("rounded corners")
+   {
+      CHECK(corners(st.rounded_corner_top_left(6)) == radii{6, 0, 0, 0});
+      CHECK(corners(st.rounded_corner_top_right(6)) == radii{0, 6, 0, 0});
+      CHECK(corners(st.rounded_corner_bottom_right(6)) == radii{0, 0, 6, 0});
+      CHECK(corners(st.rounded_corner_bottom_left(6)) == radii{0, 0, 0, 6});
+   }
 }
 
 #if !defined(ARTIST_RECORDING)

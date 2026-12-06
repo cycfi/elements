@@ -2,6 +2,8 @@
 
 include::../common.adoc[]
 
+CAUTION: {unstable}
+
 == Overview
 
 An LED is a round lamp that shows whether something is on: a channel

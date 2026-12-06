@@ -120,6 +120,8 @@ them.
 the content is laid out in half the view's size, in its own units. A
 plug-in uses it to follow the host's zoom.
 
+CAUTION: {unstable}
+
 `aspect_ratio(r)` is the proportion, width to height, the content asks
 the window to keep while it is resized; 0, the default, asks for none. A
 xref:layout/fit.adoc[fit] sets it. When it changes, the view calls

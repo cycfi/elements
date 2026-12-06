@@ -6,6 +6,10 @@
 
 :warning-caption: ⚠️ {nbsp}WARNING
 
+:caution-caption: 🚧 {nbsp}UNSTABLE
+
+:unstable: This API is new and unstable: it may change in any release, without a deprecation, until it matures.
+
 :aspects: * xref:aspects.adoc[Design Aspects]
 
 :vst: https://en.wikipedia.org/wiki/Virtual_Studio_Technology[VST]
@@ -29,8 +33,8 @@
 
 :core_elements: xref:elements.adoc[Elements]
 :element: xref:elements/element.adoc[element]
-:artist: https://cycfi.github.io/artist/artist/v1.0/index.html[Artist]
-:artist_canvas: https://cycfi.github.io/artist/artist/v1.0/canvas.html[Artist's Canvas]
+:artist: https://cycfi.github.io/artist/artist/v1.1/index.html[Artist]
+:artist_canvas: https://cycfi.github.io/artist/artist/v1.1/canvas.html[Artist's Canvas]
 :canvas: xref:support/canvas.adoc[canvas]
 :context: xref:support/context.adoc[context]
 :basic_context: xref:support/context.adoc[basic_context]

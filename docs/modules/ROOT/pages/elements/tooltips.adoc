@@ -19,6 +19,8 @@ The Escape key closes a tip, if `e` does not take the key itself.
 `on_hover` is called with `true` when the tip opens and `false` when it
 closes.
 
+CAUTION: {unstable}
+
 `armed` turns the tip on and off: while it points to `false`, the tip
 does not open, nor does one still waiting out its delay. It is a
 `std::shared_ptr<bool>`, `true` by default, and a copy of a tooltip

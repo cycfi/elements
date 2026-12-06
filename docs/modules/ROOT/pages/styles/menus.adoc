@@ -69,6 +69,8 @@ for a menu of your own.
 
 === Combo Boxes
 
+CAUTION: {unstable}
+
 A combo box is an xref:styles/text_entry.adoc[input box] with a list of
 items behind a down arrow, in one frame, as a font box is. The text is
 typed freely, or picked from the list, which opens under the frame and as

@@ -2,6 +2,8 @@
 
 include::../common.adoc[]
 
+CAUTION: {unstable}
+
 == Overview
 
 `fit` scales its subject uniformly to fill the view, keeping its

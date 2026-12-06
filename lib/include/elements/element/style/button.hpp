@@ -1369,6 +1369,13 @@ namespace cycfi::elements
    }
 
    template <concepts::ButtonStyler Base>
+   inline typename button_styler_gen<Base>::gen_icon_color
+   button_styler_gen<Base>::icon_color(color color_) const
+   {
+      return {*this, color_};
+   }
+
+   template <concepts::ButtonStyler Base>
    inline typename button_styler_gen<Base>::gen_rounded_half_up
    button_styler_gen<Base>::rounded_top(float r) const
    {

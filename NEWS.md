@@ -3,9 +3,43 @@
 High-level, user-facing changes only. For the day-to-day detail, see
 `docs/dev_log.md`.
 
-## v1.1.0 (in development, on `develop`)
+## v1.1.0 (beta 1, on `develop`)
 
-Nothing yet.
+Built on Artist 1.1.0, whose shadows under rects, rounded rects and circles
+are computed from the shape instead of blurred from its pixels: 5 to 80 times
+faster to draw, depending on the backend. Panels, buttons and cards with
+shadows get that for free.
+
+APIs marked *(unstable)* are new in this release and may change in any
+release until they mature.
+
+### New
+
+* **Fit** *(unstable)*. `fit` scales its subject uniformly to fill the view,
+  keeping its proportion: lay a plugin editor out once, in a fixed size, and
+  it scales with the window. The view's new `aspect_ratio` *(unstable)*
+  asks the window to keep that proportion while it is resized, on macOS.
+* **LEDs** *(unstable)*. `led(color, size)` is a round lamp that glows in its
+  color when on and is dark in a dim version of it when off; a
+  `receiver<bool>`, so a model can drive it.
+* **Combo boxes** *(unstable)*. `combo_box(items, placeholder)` is an input
+  box with a list of items behind a down arrow. Typing completes from the
+  list.
+* **Armed tooltips** *(unstable)*. A tooltip's `armed` turns it on and off;
+  tooltips that share it are switched together, as by a help button.
+* Two icons in the icon font: `question_circle_o` and `bypass`.
+
+### Fixes
+
+* `button_styler`'s `icon_color` is defined: calling it no longer fails to
+  link. Contributed by Joshua Gilgallon (#467).
+* A text box destroyed while its caret blink is pending no longer has the
+  blink write to it. Contributed by Christopher Cook (#463).
+* Removing a layer under the one with the focus keeps the focus where it
+  was.
+* The glow around a check box or radio button stays inside its bounds.
+* Builds with quill 14, for the log.
+* Fixes from the Clang analyzer and cppcheck.
 
 ## v1.0.2 (2026-10-27)
 

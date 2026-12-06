@@ -5,6 +5,32 @@ would otherwise have lived in commit bodies (commit messages are kept to a
 single subject line). Hashes are the post-rewrite short hashes on the branch
 named in the heading.
 
+## 2026-12-07 -- 1.1 beta 1 (develop; tagged v1.1.0-beta.1)
+
+**TL;DR:** develop becomes the 1.1 beta, on Artist v1.1.0-beta.1 and its
+faster shadows. The docs publish at `/v1.1/`, labelled `v1.1-beta.1`, and
+the APIs new in 1.1 are flagged unstable. Master stays on 1.0.2 until
+1.1.0.
+
+- `lib/artist` moves to Artist v1.1.0-beta.1. With it, the suite passes on
+  the Cocoa host with Quartz 2D and on the headless host with the recording
+  backend, which the CI's test job uses.
+- `docs/antora.yml` goes to `version: v1.1` with `prerelease: -beta.1`; the
+  README's doc links and the docs' links into Artist's move to `/v1.1/`,
+  and the README's status line says 1.1 is in beta.
+- As in Q, `common.adoc` defines a 🚧 UNSTABLE caution, `{unstable}`, placed
+  at the top of the Fit and LEDs pages and of the sections on the combo
+  box, the tooltip's `armed` and the view's `aspect_ratio`. NEWS.md marks
+  the same APIs *(unstable)*. The maturing period is at least one minor
+  release.
+- NEWS.md's entry was written from `git diff v1.0.2 develop` over the
+  public headers and CMake.
+- `8b066a2e` The check box and radio button glow is inset by half its width,
+  so it stays inside the element's bounds. With PR #464's partial redraw,
+  the old inset left a faint 1 px line above a check box after a click.
+  #464 was reverted (`f8ad97de`) until its author's hover glitch is
+  understood; it is not in 1.1.
+
 ## 2026-11-06 -- bypass icon (develop)
 
 **TL;DR:** `icons::bypass` (`0xe905`), an arrow over a node, joins the

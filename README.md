@@ -15,15 +15,15 @@ Elements is embeddable, meaning you can embed it in any application, and it will
 
 Elements is distributed under the liberal and non-viral MIT License.
 
-> **Status:** `master` tracks the latest stable release (currently v1.0.2). The next release, **v1.1**, is developed on `develop`, where the docs stay in sync as changes land. See [NEWS.md](NEWS.md) for what is new in each release.
+> **Status:** `master` tracks the latest stable release (currently v1.0.2). The next release, **v1.1**, is in beta on `develop` (v1.1.0-beta.1), where the docs stay in sync as changes land. See [NEWS.md](NEWS.md) for what is new in each release.
 
 ## Documentation
 
-**[Elements C++ GUI Library](https://cycfi.github.io/elements/elements/v1.0/index.html)**<br>
-&nbsp;&nbsp;&nbsp;&nbsp;[Gallery](https://cycfi.github.io/elements/elements/v1.0/gallery.html)<br>
-&nbsp;&nbsp;&nbsp;&nbsp;[Setup and Installation](https://cycfi.github.io/elements/elements/v1.0/setup.html)<br>
-&nbsp;&nbsp;&nbsp;&nbsp;[Tutorials](https://cycfi.github.io/elements/elements/v1.0/tutorials.html)<br>
-&nbsp;&nbsp;&nbsp;&nbsp;[Reference](https://cycfi.github.io/elements/elements/v1.0/reference.html)
+**[Elements C++ GUI Library](https://cycfi.github.io/elements/elements/v1.1/index.html)**<br>
+&nbsp;&nbsp;&nbsp;&nbsp;[Gallery](https://cycfi.github.io/elements/elements/v1.1/gallery.html)<br>
+&nbsp;&nbsp;&nbsp;&nbsp;[Setup and Installation](https://cycfi.github.io/elements/elements/v1.1/setup.html)<br>
+&nbsp;&nbsp;&nbsp;&nbsp;[Tutorials](https://cycfi.github.io/elements/elements/v1.1/tutorials.html)<br>
+&nbsp;&nbsp;&nbsp;&nbsp;[Reference](https://cycfi.github.io/elements/elements/v1.1/reference.html)
 
 ## <a name="jdeguzman"></a>The Author
 

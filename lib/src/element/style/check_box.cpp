@@ -70,7 +70,7 @@ namespace cycfi::elements
       if (enabled)
       {
          auto glow_width = hilite? line_width*2 : line_width;
-         auto inset = glow_width/3;
+         auto inset = glow_width/2;
          auto glow_box = box.inset(inset, inset);
          canvas_.add_round_rect(glow_box, 4);
          canvas_.line_width(glow_width);

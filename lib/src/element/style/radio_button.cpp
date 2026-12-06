@@ -59,7 +59,7 @@ namespace cycfi::elements
       if (enabled)
       {
          auto glow_width = hilite? line_width*2 : line_width;
-         canvas_.add_circle(circle(center, radius-(glow_width/3)));
+         canvas_.add_circle(circle(center, radius-(glow_width/2)));
          canvas_.line_width(glow_width);
          canvas_.stroke_style(outline_color.opacity(0.1));
          canvas_.stroke();

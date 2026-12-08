@@ -301,6 +301,52 @@ namespace cycfi::elements
    };
 
    /**
+    * \struct shortcut_key
+    * \brief
+    *    Represents a keyboard shortcut key combination.
+    *
+    *    Encapsulates a keyboard shortcut, consisting of a key code and
+    *    modifier keys. Modifiers are adjusted based on the platform,
+    *    automatically including platform-specific modifiers for action
+    *    commands.
+    */
+   struct shortcut_key
+   {
+                  shortcut_key(key_code key_, int modifiers_);
+                  shortcut_key() = default;
+
+      key_code    key = key_code::unknown;
+      int         modifiers = 0; // same as modifiers in key_info (see base_view.hpp)
+   };
+
+   /**
+    * \brief
+    *    Constructs a shortcut_key with specified key and modifiers.
+    *
+    *    Initializes the shortcut with a key code and modifier keys. If the
+    *    action modifier is present, it automatically adds the
+    *    platform-specific command (macOS) or control (other platforms)
+    *    modifier.
+    *
+    * \param key_
+    *    The primary key code of the shortcut.
+    *
+    * \param modifiers_
+    *    Bitwise combination of modifier keys.
+    */
+   inline shortcut_key:: shortcut_key(key_code key_, int modifiers_)
+    : key(key_)
+    , modifiers(modifiers_)
+   {
+      if (modifiers & mod_action)
+#if defined(__APPLE__)
+         modifiers |= mod_command;
+#else
+         modifiers |= mod_control;
+#endif
+   }
+
+   /**
     * \struct drop_info
     *
     * \brief

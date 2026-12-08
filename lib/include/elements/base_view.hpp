@@ -383,6 +383,8 @@ namespace cycfi::elements
    using host_window_handle = host_window*;
 #endif
 
+   class subview;
+
    class base_view : non_copyable
    {
    public:
@@ -442,10 +444,26 @@ namespace cycfi::elements
       // candidate windows can sit at the caret.
       void                 text_caret(rect bounds);
 
+      // Whether p, in view coordinates, is on a visible subview. A host
+      // keeps the view's own pointer events off them.
+      bool                 on_subview(point p) const;
+
    private:
+
+      friend class subview;
+
+      // Forgets its subviews when it goes, for the hosts that do not
+      // detach them first (see detach_subviews).
+      struct subview_list : std::vector<subview*>
+      {
+                           ~subview_list();
+      };
+
+      void                 detach_subviews();
 
       host_view_handle     _view;
       std::optional<mime_types> _drop_types;
+      subview_list         _subviews;
    };
 
    ////////////////////////////////////////////////////////////////////////////

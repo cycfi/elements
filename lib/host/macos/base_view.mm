@@ -4,7 +4,7 @@
    Distributed under the MIT License (https://opensource.org/licenses/MIT)
 =============================================================================*/
 #include <elements/base_view.hpp>
-#include <elements/element/native_view.hpp>
+#include <elements/subview.hpp>
 #include <elements/support/error_handler.hpp>
 #include <artist/resources.hpp>
 #include <artist/font.hpp>
@@ -457,6 +457,7 @@ namespace
 
    bool                             _text_inserted;
    NSRect                           _text_caret;   // in view coordinates
+   bool                             _on_subview;   // pointer over one
 }
 
 - (void) set_text_caret : (NSRect) caret;
@@ -986,7 +987,10 @@ namespace
    [[self window] setAcceptsMouseMovedEvents : YES];
    auto pos = [event locationInWindow];
    pos = [self convertPoint : pos fromView : nil];
-   _view->cursor({float(pos.x), float(pos.y)}, ph::cursor_tracking::entering);
+   ph::point const p{float(pos.x), float(pos.y)};
+   _on_subview = _view->on_subview(p);
+   if (!_on_subview)
+      _view->cursor(p, ph::cursor_tracking::entering);
    [self displayIfNeeded];
 }
 
@@ -995,15 +999,31 @@ namespace
    [[self window] setAcceptsMouseMovedEvents : NO];
    auto pos = [event locationInWindow];
    pos = [self convertPoint : pos fromView : nil];
-   _view->cursor({float(pos.x), float(pos.y)}, ph::cursor_tracking::leaving);
+   ph::point const p{float(pos.x), float(pos.y)};
+   if (!_on_subview)
+      _view->cursor(p, ph::cursor_tracking::leaving);
+   _on_subview = false;
    [self displayIfNeeded];
 }
 
+// The tracking area covers the subviews too. Over one, the pointer has
+// left the view as far as its elements are concerned.
 - (void) mouseMoved : (NSEvent*) event
 {
    auto pos = [event locationInWindow];
    pos = [self convertPoint : pos fromView : nil];
-   _view->cursor({float(pos.x), float(pos.y)}, ph::cursor_tracking::hovering);
+   ph::point const p{float(pos.x), float(pos.y)};
+   bool const on_subview = _view->on_subview(p);
+   if (on_subview != _on_subview)
+   {
+      _on_subview = on_subview;
+      _view->cursor(p, on_subview?
+         ph::cursor_tracking::leaving : ph::cursor_tracking::entering);
+   }
+   else if (!on_subview)
+   {
+      _view->cursor(p, ph::cursor_tracking::hovering);
+   }
    [self displayIfNeeded];
    [super mouseMoved: event];
 }
@@ -1013,10 +1033,14 @@ namespace
    float delta_x = [event scrollingDeltaX];
    float delta_y = [event scrollingDeltaY];
 
+   // A subview that does not take the wheel passes it up the responder
+   // chain, here. It is not the elements' to take.
    auto pos = [event locationInWindow];
    pos = [self convertPoint:pos fromView:nil];
-   if (fabs(delta_x) > 0.0 || fabs(delta_y) > 0.0)
-      _view->scroll({delta_x, delta_y}, {float(pos.x), float(pos.y)});
+   ph::point const p{float(pos.x), float(pos.y)};
+   bool const moved = fabs(delta_x) > 0.0 || fabs(delta_y) > 0.0;
+   if (moved && !_view->on_subview(p))
+      _view->scroll({delta_x, delta_y}, p);
    [self displayIfNeeded];
 }
 
@@ -1421,6 +1445,7 @@ namespace cycfi::elements
 
    base_view::~base_view()
    {
+      detach_subviews();
       auto ns_view = get_mac_view(host());
       [ns_view elements_detach];
       [ns_view detach_notifications];
@@ -1536,19 +1561,19 @@ namespace cycfi::elements
    }
 }
 
-// A native_view's container: a plain view, flipped like the Elements view
-// so content put in it sits from its top left.
-#define ELEMENTS_NATIVE_CHILD_CLASS \
-   ELEMENTS_PASTE(ELEMENTS_CLASS_PREFIX, ElementsNativeChild)
+// A subview's native view: plain, and flipped like the Elements view, so
+// content put in it sits from its top left.
+#define ELEMENTS_SUBVIEW_CLASS \
+   ELEMENTS_PASTE(ELEMENTS_CLASS_PREFIX, ElementsSubview)
 
-@interface ELEMENTS_NATIVE_CHILD_CLASS : NSView
+@interface ELEMENTS_SUBVIEW_CLASS : NSView
 @end
 
 #if ELEMENTS_PASTE(ELEMENTS_CLASS_PREFIX, 1) != 1
-@compatibility_alias ElementsNativeChild ELEMENTS_NATIVE_CHILD_CLASS;
+@compatibility_alias ElementsSubview ELEMENTS_SUBVIEW_CLASS;
 #endif
 
-@implementation ElementsNativeChild
+@implementation ElementsSubview
 
 - (BOOL) isFlipped
 {
@@ -1559,28 +1584,50 @@ namespace cycfi::elements
 
 namespace cycfi::elements::detail
 {
-   // The handle owns the container until destroy_native_child.
-   host_view_handle make_native_child(host_view_handle parent)
+   namespace
    {
-      NSView* p = (__bridge NSView*) parent;
-      if (!p)
-         return nullptr;
-      ElementsNativeChild* child =
-         [[ElementsNativeChild alloc] initWithFrame : NSZeroRect];
-      [p addSubview : child];
-      return (__bridge_retained host_view_handle) child;
+      NSView* get_subview(host_view_handle sv)
+      {
+         return (__bridge NSView*) sv;
+      }
+
+      NSRect to_frame(rect r)
+      {
+         return NSMakeRect(r.left, r.top, r.width(), r.height());
+      }
    }
 
-   void destroy_native_child(host_view_handle child)
+   // The handle owns the native view until destroy_subview.
+   host_view_handle make_subview(rect bounds)
    {
-      NSView* v = (__bridge_transfer NSView*) child;
+      ElementsSubview* sv =
+         [[ElementsSubview alloc] initWithFrame : to_frame(bounds)];
+      return (__bridge_retained host_view_handle) sv;
+   }
+
+   void destroy_subview(host_view_handle sv)
+   {
+      NSView* v = (__bridge_transfer NSView*) sv;
       [v removeFromSuperview];
    }
 
-   void native_child_frame(host_view_handle child, rect frame)
+   void attach_subview(host_view_handle parent, host_view_handle sv)
    {
-      NSView* v = (__bridge NSView*) child;
-      [v setFrame : NSMakeRect(
-         frame.left, frame.top, frame.width(), frame.height())];
+      [get_subview(parent) addSubview : get_subview(sv)];
+   }
+
+   void detach_subview(host_view_handle sv)
+   {
+      [get_subview(sv) removeFromSuperview];
+   }
+
+   void subview_bounds(host_view_handle sv, rect bounds)
+   {
+      [get_subview(sv) setFrame : to_frame(bounds)];
+   }
+
+   void subview_visible(host_view_handle sv, bool visible)
+   {
+      [get_subview(sv) setHidden : !visible];
    }
 }

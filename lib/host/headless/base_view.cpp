@@ -10,7 +10,7 @@
 =============================================================================*/
 #include <elements/base_view.hpp>
 #include <elements/headless.hpp>
-#include <elements/element/native_view.hpp>
+#include <elements/subview.hpp>
 #include <artist/resources.hpp>
 #include <infra/filesystem.hpp>
 #include "headless_host.hpp"
@@ -72,8 +72,7 @@ namespace cycfi::elements
 
    base_view::~base_view()
    {
-      for (auto child : _view->children)
-         child->parent = nullptr;
+      detach_subviews();
       if (_view->window && _view->window->view == this)
          _view->window->view = nullptr;
       delete _view;
@@ -162,28 +161,41 @@ namespace cycfi::elements
 
 namespace cycfi::elements::detail
 {
-   host_view_handle make_native_child(host_view_handle parent)
+   host_view_handle make_subview(rect bounds)
    {
-      if (!parent)
-         return nullptr;
-      auto child = new host_view;
-      child->parent = parent;
-      parent->children.push_back(child);
-      return child;
+      auto sv = new host_view;
+      sv->size = {bounds.width(), bounds.height()};
+      sv->bounds = bounds;
+      return sv;
    }
 
-   void destroy_native_child(host_view_handle child)
+   void destroy_subview(host_view_handle sv)
    {
-      if (auto p = child->parent)
-         std::erase(p->children, child);
-      for (auto c : child->children)
-         c->parent = nullptr;
-      delete child;
+      detach_subview(sv);
+      delete sv;
    }
 
-   void native_child_frame(host_view_handle child, rect frame)
+   void attach_subview(host_view_handle parent, host_view_handle sv)
    {
-      child->frame = frame;
+      sv->parent = parent;
+      parent->children.push_back(sv);
+   }
+
+   void detach_subview(host_view_handle sv)
+   {
+      if (auto p = std::exchange(sv->parent, nullptr))
+         std::erase(p->children, sv);
+   }
+
+   void subview_bounds(host_view_handle sv, rect bounds)
+   {
+      sv->size = {bounds.width(), bounds.height()};
+      sv->bounds = bounds;
+   }
+
+   void subview_visible(host_view_handle sv, bool visible)
+   {
+      sv->visible = visible;
    }
 }
 
@@ -200,12 +212,15 @@ namespace cycfi::elements::headless
       return std::exchange(v.host()->invalidated, {});
    }
 
-   std::vector<rect> native_children(base_view& v)
+   std::vector<rect> subviews(base_view& v)
    {
-      std::vector<rect> frames;
-      for (auto child : v.host()->children)
-         frames.push_back(child->frame);
-      return frames;
+      std::vector<rect> shown;
+      for (auto sv : v.host()->children)
+      {
+         if (sv->visible)
+            shown.push_back(sv->bounds);
+      }
+      return shown;
    }
 
    std::optional<rect> text_caret(base_view& v)

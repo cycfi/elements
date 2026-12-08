@@ -33,11 +33,12 @@ namespace cycfi::elements
       std::optional<rect>  text_caret;       // the caret last reported
       host_window*         window = nullptr;
 
-      // Native views (see native_view.hpp): a child keeps its parent and
-      // frame, a parent its children in the order made.
+      // Subviews (see subview.hpp): a subview keeps its parent, bounds
+      // and visibility, a parent its subviews from back to front.
       host_view*           parent = nullptr;
       view_list            children;
-      rect                 frame;
+      rect                 bounds;
+      bool                 visible = true;
    };
 }
 

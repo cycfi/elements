@@ -754,10 +754,20 @@ namespace
 // The C++ view is gone. A host may keep this NSView alive past it, and the
 // deferred on_open, queued in attach_notifications, may still run; it
 // checks _view. The rest stop with the C++ view: the timer is invalidated,
-// and a view out of its window gets no drawing or events.
+// and a view out of its window gets no drawing or events. The GPU context
+// goes too, and the GPU memory with it: the NSView may live on until exit,
+// past the terminate notification it no longer observes.
 - (void) elements_detach
 {
    _view = nullptr;
+#if defined(ARTIST_SKIA)
+   if (_gr_context)
+   {
+      _gr_context->releaseResourcesAndAbandonContext();
+      _gr_context.reset();
+   }
+   _metal_layer = nil;
+#endif
 }
 
 - (BOOL) canBecomeKeyView

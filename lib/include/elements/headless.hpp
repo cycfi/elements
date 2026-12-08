@@ -6,7 +6,9 @@
 #if !defined(ELEMENTS_HEADLESS_SEPTEMBER_13_2026)
 #define ELEMENTS_HEADLESS_SEPTEMBER_13_2026
 
+#include <elements/app.hpp>
 #include <elements/base_view.hpp>
+#include <string>
 #include <optional>
 #include <vector>
 
@@ -40,6 +42,11 @@ namespace cycfi::elements::headless
 
    // The cursor most recently asked for with set_cursor.
    cursor_type          cursor();
+
+   // Choose an item of the app's menu bar by its titles, menu first,
+   // as a click would: an item that is not there, or not enabled, is not
+   // chosen, and false is returned.
+   bool                 choose(app& a, std::vector<std::string> const& path);
 }
 
 #endif

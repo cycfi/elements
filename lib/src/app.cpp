@@ -17,4 +17,13 @@ namespace cycfi::elements
    {
       LOG_INFO(logger(log_cat::app), "app stop: {}", _app_name);
    }
+
+#if !defined(ELEMENTS_HOST_UI_LIBRARY_COCOA)
+   // Only macOS shows the menu bar so far. Elsewhere the menus are kept,
+   // and nothing is shown.
+   void app::menubar(std::vector<menu> menus)
+   {
+      _menus = std::move(menus);
+   }
+#endif
 }

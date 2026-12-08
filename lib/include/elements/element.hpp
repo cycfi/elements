@@ -31,6 +31,7 @@
 #include <elements/element/margin.hpp>
 #include <elements/element/menu.hpp>
 #include <elements/element/modal.hpp>
+#include <elements/element/native_view.hpp>
 #include <elements/element/popup.hpp>
 #include <elements/element/port.hpp>
 #include <elements/element/proxy.hpp>

@@ -24,12 +24,20 @@ namespace cycfi::elements
 
    struct host_view
    {
+      using view_list = std::vector<host_view*>;
+
       extent               size;
       float                scale = 1;
       point                cursor_position;
       std::vector<rect>    invalidated;      // refresh areas, in order asked
       std::optional<rect>  text_caret;       // the caret last reported
       host_window*         window = nullptr;
+
+      // Native views (see native_view.hpp): a child keeps its parent and
+      // frame, a parent its children in the order made.
+      host_view*           parent = nullptr;
+      view_list            children;
+      rect                 frame;
    };
 }
 

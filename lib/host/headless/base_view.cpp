@@ -10,6 +10,7 @@
 =============================================================================*/
 #include <elements/base_view.hpp>
 #include <elements/headless.hpp>
+#include <elements/element/native_view.hpp>
 #include <artist/resources.hpp>
 #include <infra/filesystem.hpp>
 #include "headless_host.hpp"
@@ -71,6 +72,8 @@ namespace cycfi::elements
 
    base_view::~base_view()
    {
+      for (auto child : _view->children)
+         child->parent = nullptr;
       if (_view->window && _view->window->view == this)
          _view->window->view = nullptr;
       delete _view;
@@ -157,6 +160,33 @@ namespace cycfi::elements
    }
 }
 
+namespace cycfi::elements::detail
+{
+   host_view_handle make_native_child(host_view_handle parent)
+   {
+      if (!parent)
+         return nullptr;
+      auto child = new host_view;
+      child->parent = parent;
+      parent->children.push_back(child);
+      return child;
+   }
+
+   void destroy_native_child(host_view_handle child)
+   {
+      if (auto p = child->parent)
+         std::erase(p->children, child);
+      for (auto c : child->children)
+         c->parent = nullptr;
+      delete child;
+   }
+
+   void native_child_frame(host_view_handle child, rect frame)
+   {
+      child->frame = frame;
+   }
+}
+
 namespace cycfi::elements::headless
 {
    void open(base_view& v, float scale)
@@ -168,6 +198,14 @@ namespace cycfi::elements::headless
    std::vector<rect> take_invalidated(base_view& v)
    {
       return std::exchange(v.host()->invalidated, {});
+   }
+
+   std::vector<rect> native_children(base_view& v)
+   {
+      std::vector<rect> frames;
+      for (auto child : v.host()->children)
+         frames.push_back(child->frame);
+      return frames;
    }
 
    std::optional<rect> text_caret(base_view& v)

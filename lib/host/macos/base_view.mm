@@ -4,6 +4,7 @@
    Distributed under the MIT License (https://opensource.org/licenses/MIT)
 =============================================================================*/
 #include <elements/base_view.hpp>
+#include <elements/element/native_view.hpp>
 #include <elements/support/error_handler.hpp>
 #include <artist/resources.hpp>
 #include <artist/font.hpp>
@@ -1532,5 +1533,54 @@ namespace cycfi::elements
    {
       float dir = [[[NSUserDefaults standardUserDefaults] objectForKey:@"com.apple.swipescrolldirection"] boolValue]? +1.0f : -1.0f;
       return {dir, dir};
+   }
+}
+
+// A native_view's container: a plain view, flipped like the Elements view
+// so content put in it sits from its top left.
+#define ELEMENTS_NATIVE_CHILD_CLASS \
+   ELEMENTS_PASTE(ELEMENTS_CLASS_PREFIX, ElementsNativeChild)
+
+@interface ELEMENTS_NATIVE_CHILD_CLASS : NSView
+@end
+
+#if ELEMENTS_PASTE(ELEMENTS_CLASS_PREFIX, 1) != 1
+@compatibility_alias ElementsNativeChild ELEMENTS_NATIVE_CHILD_CLASS;
+#endif
+
+@implementation ElementsNativeChild
+
+- (BOOL) isFlipped
+{
+   return YES;
+}
+
+@end
+
+namespace cycfi::elements::detail
+{
+   // The handle owns the container until destroy_native_child.
+   host_view_handle make_native_child(host_view_handle parent)
+   {
+      NSView* p = (__bridge NSView*) parent;
+      if (!p)
+         return nullptr;
+      ElementsNativeChild* child =
+         [[ElementsNativeChild alloc] initWithFrame : NSZeroRect];
+      [p addSubview : child];
+      return (__bridge_retained host_view_handle) child;
+   }
+
+   void destroy_native_child(host_view_handle child)
+   {
+      NSView* v = (__bridge_transfer NSView*) child;
+      [v removeFromSuperview];
+   }
+
+   void native_child_frame(host_view_handle child, rect frame)
+   {
+      NSView* v = (__bridge NSView*) child;
+      [v setFrame : NSMakeRect(
+         frame.left, frame.top, frame.width(), frame.height())];
    }
 }

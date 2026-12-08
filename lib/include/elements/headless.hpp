@@ -33,6 +33,10 @@ namespace cycfi::elements::headless
    // full bounds.
    std::vector<rect>    take_invalidated(base_view& v);
 
+   // The frames of the view's native children (see native_view.hpp), in
+   // view coordinates, in the order made.
+   std::vector<rect>    native_children(base_view& v);
+
    // The text caret the view last reported with text_caret, in view
    // coordinates, if any.
    std::optional<rect>  text_caret(base_view& v);

@@ -18,6 +18,7 @@ set(elements_test_sources
    lib/linux_host_test.cpp
    lib/submenu_test.cpp
    lib/menubar_test.cpp
+   lib/native_view_test.cpp
    lib/button_tracking_test.cpp
    lib/curve_editor_test.cpp
    lib/undo_anchor_test.cpp
@@ -128,6 +129,9 @@ if (APPLE)
       COMPILE_FLAGS "-x objective-c++ -fobjc-arc")
    # It reads the menu bar back from AppKit.
    set_source_files_properties(lib/menubar_test.cpp PROPERTIES
+      COMPILE_FLAGS "-x objective-c++ -fobjc-arc")
+   # It reads the native views back from AppKit.
+   set_source_files_properties(lib/native_view_test.cpp PROPERTIES
       COMPILE_FLAGS "-x objective-c++ -fobjc-arc")
 endif()
 

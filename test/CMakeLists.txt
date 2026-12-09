@@ -18,6 +18,7 @@ set(elements_test_sources
    lib/linux_host_test.cpp
    lib/submenu_test.cpp
    lib/menubar_test.cpp
+   lib/file_dialog_test.cpp
    lib/subview_test.cpp
    lib/button_tracking_test.cpp
    lib/curve_editor_test.cpp

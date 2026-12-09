@@ -8,6 +8,7 @@
 
 #include <elements/app.hpp>
 #include <elements/base_view.hpp>
+#include <elements/file_dialog.hpp>
 #include <string>
 #include <optional>
 #include <vector>
@@ -51,6 +52,22 @@ namespace cycfi::elements::headless
    // as a click would: an item that is not there, or not enabled, is not
    // chosen, and false is returned.
    bool                 choose(app& a, std::vector<std::string> const& path);
+
+   // The answer the next file dialog gives, as if the user had chosen it,
+   // or cancelled with nothing. It is used once; a dialog with no answer
+   // set is cancelled.
+   void                 file_dialog_answer(std::optional<fs::path> path);
+
+   // What the last file dialog was asked.
+   struct file_dialog_request
+   {
+      bool                    save = false;
+      std::string             name;
+      std::vector<file_type>  types;
+      fs::path                start;
+   };
+
+   file_dialog_request  file_dialog_asked();
 }
 
 #endif

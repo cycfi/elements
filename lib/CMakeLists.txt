@@ -67,6 +67,7 @@ add_subdirectory(artist)
 
 set(ELEMENTS_SOURCES
    src/app.cpp
+   src/file_dialog.cpp
    src/element/button.cpp
    src/element/child_window.cpp
    src/element/composite.cpp
@@ -189,6 +190,7 @@ set(ELEMENTS_HEADERS
    include/elements/element/split.hpp
    include/elements/element/tile.hpp
    include/elements/element/tracker.hpp
+   include/elements/file_dialog.hpp
    include/elements/subview.hpp
    include/elements/support.hpp
    include/elements/support/context.hpp
@@ -210,12 +212,14 @@ if (ELEMENTS_HOST_UI_LIBRARY STREQUAL "headless")
    set(ELEMENTS_HOST
       host/headless/app.cpp
       host/headless/base_view.cpp
+      host/headless/file_dialog.cpp
       host/headless/window.cpp
    )
 elseif (APPLE)
    set(ELEMENTS_HOST
       host/macos/app.mm
       host/macos/base_view.mm
+      host/macos/file_dialog.mm
       host/macos/key.mm
       host/macos/window.mm
    )
@@ -568,8 +572,10 @@ endif()
 # The macOS host needs QuartzCore: the Skia host renders through a
 # CAMetalLayer, and the Quartz 2D and Cairo hosts present benchmark frames as
 # layer contents (see lib/host/macos/base_view.mm).
+# The file dialogs filter by UTType.
 if (APPLE)
-   target_link_libraries(elements PUBLIC "-framework QuartzCore")
+   target_link_libraries(elements PUBLIC "-framework QuartzCore"
+      "-framework UniformTypeIdentifiers")
 endif()
 
 add_library(cycfi::elements ALIAS elements)

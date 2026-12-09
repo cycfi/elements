@@ -64,7 +64,7 @@ namespace elements = cycfi::elements;
       [[NSUserDefaults standardUserDefaults] setObject : zoom_state forKey : key];
       [[NSUserDefaults standardUserDefaults] synchronize];
    }
-   if (_pwin->on_close)
+   if (_pwin && _pwin->on_close)
       _pwin->on_close();
 }
 
@@ -94,7 +94,10 @@ namespace cycfi::elements
             backing : NSBackingStoreBuffered
             defer : NO
          ];
-      _window = (__bridge host_window*) window_;
+      // The window lives as long as this does: closing it only takes it
+      // off the screen.
+      [window_ setReleasedWhenClosed : NO];
+      _window = (__bridge_retained host_window*) window_;
 
       window_.appearance = [NSAppearance appearanceNamed : NSAppearanceNameVibrantDark];
       [window_ setTitle : [NSString stringWithUTF8String : name.c_str()]];
@@ -127,6 +130,10 @@ namespace cycfi::elements
 
    window::~window()
    {
+      auto window_ = (__bridge_transfer ElementsWindow*) _window;
+      [window_ set_elements_window : nullptr];
+      if ([window_ isVisible])
+         [window_ close];
    }
 
    // The size is the content's, the title bar left out, as on every host

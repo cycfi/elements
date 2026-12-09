@@ -39,6 +39,26 @@ using command_list = std::vector<elements::app::item const*>;
 @compatibility_alias ElementsMenuTarget ELEMENTS_MENU_TARGET_CLASS;
 #endif
 
+namespace
+{
+   // Stop the run loop, so run() returns. The event posted wakes the loop
+   // to see the stop.
+   void stop_run_loop()
+   {
+      [NSApp stop : nil];
+      NSEvent* wake = [NSEvent otherEventWithType : NSEventTypeApplicationDefined
+         location : NSZeroPoint
+         modifierFlags : 0
+         timestamp : 0
+         windowNumber : 0
+         context : nil
+         subtype : 0
+         data1 : 0
+         data2 : 0];
+      [NSApp postEvent : wake atStart : YES];
+   }
+}
+
 @implementation ElementsMenuTarget
 
 - (elements::app::item const*) command : (NSMenuItem*) menu_item
@@ -55,9 +75,17 @@ using command_list = std::vector<elements::app::item const*>;
       c->on_select();
 }
 
+// Quit returns from run(), as stop() does, so what follows it runs.
+- (void) quit : (id) sender
+{
+   stop_run_loop();
+}
+
 // Asked as the menu opens, and before a key equivalent is taken.
 - (BOOL) validateMenuItem : (NSMenuItem*) menu_item
 {
+   if ([menu_item action] == @selector(quit:))
+      return YES;
    auto c = [self command : menu_item];
    if (!c)
       return NO;
@@ -192,8 +220,9 @@ namespace
        , NSEventModifierFlagCommand | NSEventModifierFlagOption);
       add(m, @"Show All", @selector(unhideAllApplications:));
       [m addItem : [NSMenuItem separatorItem]];
-      add(m, [@"Quit " stringByAppendingString : to_ns(name)]
-       , @selector(terminate:), @"q");
+      auto quit = add(m, [@"Quit " stringByAppendingString : to_ns(name)]
+       , @selector(quit:), @"q");
+      [quit setTarget : target];
       return m;
    }
 
@@ -304,21 +333,10 @@ namespace cycfi::elements
       [NSApp run];
    }
 
-   // Stop the run loop, so run() returns, as on every host. The event
-   // posted wakes the loop to see the stop.
+   // Stop the run loop, so run() returns, as on every host.
    void app::stop()
    {
       on_stop();
-      [NSApp stop : nil];
-      NSEvent* wake = [NSEvent otherEventWithType : NSEventTypeApplicationDefined
-         location : NSZeroPoint
-         modifierFlags : 0
-         timestamp : 0
-         windowNumber : 0
-         context : nil
-         subtype : 0
-         data1 : 0
-         data2 : 0];
-      [NSApp postEvent : wake atStart : YES];
+      stop_run_loop();
    }
 }

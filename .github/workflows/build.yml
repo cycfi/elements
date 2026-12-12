@@ -81,7 +81,7 @@ jobs:
         # toolchain on that runner needs a vswhere-based vcvars lookup (the
         # hardcoded Enterprise path fails: CMAKE_C_COMPILER not set). Revisit.
         - name: "macOS Clang arm64"
-          os: macos-latest
+          os: macos-15
           triplet: arm64-osx
           pkg_config_path: "/opt/homebrew/lib/pkgconfig"
         - name: "Ubuntu GCC arm64"
@@ -247,7 +247,7 @@ jobs:
         - name: "Windows MSVC"
           os: windows-latest
         - name: "macOS Clang"
-          os: macos-latest
+          os: macos-15
         - name: "Ubuntu GCC"
           os: ubuntu-latest
     steps:
@@ -361,7 +361,7 @@ jobs:
       github.event_name != 'workflow_dispatch' ||
       inputs.job == 'all' ||
       inputs.job == 'quartz2d'
-    runs-on: macos-latest
+    runs-on: macos-15
     steps:
     - name: Checkout
       uses: actions/checkout@v4
@@ -476,7 +476,7 @@ jobs:
         - name: "Windows MSVC"
           os: windows-latest
         - name: "macOS Clang"
-          os: macos-latest
+          os: macos-15
         - name: "Ubuntu GCC"
           os: ubuntu-latest
     steps:
@@ -661,9 +661,9 @@ jobs:
       fail-fast: false
       matrix:
         config:
-        - { name: "macOS Quartz2D",   os: macos-latest,   backend: "" }
-        - { name: "macOS Skia",       os: macos-latest,   backend: ELEMENTS_SKIA }
-        - { name: "macOS Cairo",      os: macos-latest,   backend: ELEMENTS_CAIRO }
+        - { name: "macOS Quartz2D",   os: macos-15,   backend: "" }
+        - { name: "macOS Skia",       os: macos-15,   backend: ELEMENTS_SKIA }
+        - { name: "macOS Cairo",      os: macos-15,   backend: ELEMENTS_CAIRO }
         - { name: "Windows Direct2D", os: windows-latest, backend: "" }
         - { name: "Windows Skia",     os: windows-latest, backend: ELEMENTS_SKIA }
         - { name: "Windows Cairo",    os: windows-latest, backend: ELEMENTS_CAIRO }

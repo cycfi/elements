@@ -1100,6 +1100,52 @@ namespace
    return [super performKeyEquivalent : event];
 }
 
+// The Edit menu's commands come to the first responder by selector. Each
+// reaches the view as the key it stands for, so whatever has the focus
+// handles it as it handles the key. Implementing them is also what
+// enables the menu's items.
+- (void) edit_key : (ph::key_code) key mods : (int) mods
+{
+   handle_key(_keys, *_view, {key, ph::key_action::press, mods});
+   _keys[key] = ph::key_action::release;
+}
+
+- (void) undo : (id) sender
+{
+   [self edit_key : ph::key_code::z mods : ph::mod_super | ph::mod_action];
+}
+
+- (void) redo : (id) sender
+{
+   [self edit_key : ph::key_code::z
+      mods : ph::mod_super | ph::mod_action | ph::mod_shift];
+}
+
+- (void) cut : (id) sender
+{
+   [self edit_key : ph::key_code::x mods : ph::mod_super | ph::mod_action];
+}
+
+- (void) copy : (id) sender
+{
+   [self edit_key : ph::key_code::c mods : ph::mod_super | ph::mod_action];
+}
+
+- (void) paste : (id) sender
+{
+   [self edit_key : ph::key_code::v mods : ph::mod_super | ph::mod_action];
+}
+
+- (void) delete : (id) sender
+{
+   [self edit_key : ph::key_code::backspace mods : 0];
+}
+
+- (void) selectAll : (id) sender
+{
+   [self edit_key : ph::key_code::a mods : ph::mod_super | ph::mod_action];
+}
+
 - (void) flagsChanged : (NSEvent*) event
 {
    auto const modifier_flags =

@@ -5,6 +5,43 @@ would otherwise have lived in commit bodies (commit messages are kept to a
 single subject line). Hashes are the post-rewrite short hashes on the branch
 named in the heading.
 
+## 2026-12-13 -- drop inserter editing (q_host)
+
+**TL;DR:** the drop inserter, behind the list, row and flow arrangers,
+gets undo and redo, cut, copy and paste, and a text editor's insertion
+point between items. A horizontal list can size each cell to its own
+content. The new names are provisional.
+
+- `d9486bc9` On macOS, the Edit menu's Undo, Redo, Cut, Copy, Paste, Delete
+  and Select All reach the view as their keys, so whatever has the focus
+  handles them as it handles the keys, and the items are enabled.
+- `8220e0d9` `composite_base::insertion_of(ctx, index)` is the reverse of
+  `insertion_at`: the line of the gap before item `index`, or after the
+  last, for lists, rows, tiles and flows. A flow puts a row's first gap at
+  the start of that row, as a caret at the start of a line.
+- `6e94b8c2` `basic_hcell_sizing_composer` (`hsized_cell_composer`) gives
+  each cell of a horizontal list its own width, measured by composing its
+  element, for every cell on each layout: for short lists. The fixed
+  composers measure the first cell only. Long lists with varying sizes are
+  #469.
+- `a301685c` The drop inserter:
+  - `on_copy(indices)` makes the payload for copy and cut, and for undoing
+    erases and drops; `on_paste(info, ix)` inserts one. `on_drop` is
+    deprecated, and used when `on_paste` is unset. Moves, erases, drops and
+    pastes are undoable through `view::add_undo`.
+  - Paste replaces a selection, else inserts at the insertion point, else
+    appends. The insertion point, a gap index, is enabled when any of
+    `on_paste`, `on_place`, `on_context` or `on_activate` is set. A click
+    within 3 px of a gap, or on empty space, places it; the arrows move it,
+    and shift with the arrows or a click extends a selection from it.
+  - Over a gap the cursor is a crosshair, except with shift held; for a
+    second after an edit there is no hover. Edits scroll the insertion
+    point or selection into view, as the text box does.
+  - The arrangers use all of it; a right click on a gap opens a menu of
+    names to insert. ListArranger's sample paths are absolute, since the
+    pasteboard drops relative file URLs. HListArranger sizes its cells to
+    their names.
+
 ## 2026-12-07 -- 1.1 beta 1 (develop; tagged v1.1.0-beta.1)
 
 **TL;DR:** develop becomes the 1.1 beta, on Artist v1.1.0-beta.1 and its

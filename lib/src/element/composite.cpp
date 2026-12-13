@@ -11,6 +11,8 @@
 #include <elements/view.hpp>
 #include <sstream>
 #include <string>
+#include <tuple>
+#include <utility>
 
 namespace cycfi::elements
 {
@@ -780,6 +782,67 @@ namespace cycfi::elements
          reverse_index()
       );
       return info;
+   }
+
+   composite_base::insertion
+   composite_base::insertion_at(context const& ctx, point p) const
+   {
+      return insertion_along(ctx, p, false);
+   }
+
+   // Compares the cursor along the main axis (x for a row, y for a
+   // column) with the middle of the item under it; off the items, with the
+   // first item's start. The line crosses the other axis.
+   composite_base::insertion
+   composite_base::insertion_along(
+      context const& ctx, point p, bool horizontal
+   ) const
+   {
+      auto start = [horizontal](rect const& r)
+      {
+         return horizontal? r.left : r.top;
+      };
+      auto end = [horizontal](rect const& r)
+      {
+         return horizontal? r.right : r.bottom;
+      };
+      auto along = [horizontal](point q)
+      {
+         return horizontal? q.x : q.y;
+      };
+      auto line = [horizontal](rect const& r, float pos)
+      {
+         return horizontal?
+            std::pair{point{pos, r.top}, point{pos, r.bottom}} :
+            std::pair{point{r.left, pos}, point{r.right, pos}}
+            ;
+      };
+
+      insertion result;
+      rect bounds = ctx.bounds;
+      float pos = start(bounds);
+      if (size())
+      {
+         auto hit = hit_element(ctx, p, false);
+         if (hit.element_ptr)
+         {
+            bounds = hit.bounds;
+            float mid = start(bounds) + (end(bounds) - start(bounds))/2;
+            bool before = along(p) < mid;
+            pos = before? start(bounds) : end(bounds);
+            result.index = before? hit.index : hit.index+1;
+         }
+         else
+         {
+            auto first = bounds_of(ctx, 0);
+            auto last = bounds_of(ctx, size()-1);
+            bool before = along(p) < start(first);
+            pos = before? start(first) : end(last);
+            result.index = before? 0 : size();
+         }
+      }
+      std::tie(result.from, result.to) = line(bounds, pos);
+      return result;
    }
 
    /**

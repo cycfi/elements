@@ -565,6 +565,7 @@ namespace cycfi::elements
                                   : list(ptr, manage_externally)
                                  {}
       rect                       bounds_of(context const& ctx, std::size_t ix) const override;
+      insertion                  insertion_at(context const& ctx, point p) const override;
       std::string                class_name() const override;
 
    protected:

@@ -213,6 +213,12 @@ namespace cycfi::elements
       return compute_bounds_of<axis::x>(ctx.bounds, index, _tiles);
    }
 
+   composite_base::insertion
+   htile_element::insertion_at(context const& ctx, point p) const
+   {
+      return insertion_along(ctx, p, true);
+   }
+
    std::string vtile_element::class_name() const
    {
       return "vtile";

@@ -99,6 +99,18 @@ namespace cycfi::elements
       };
 
       virtual hit_info        hit_element(context const& ctx, point p, bool control) const;
+
+      // Where an item dropped at `p` is inserted, and the line that marks
+      // it, in the coordinates of `ctx.bounds`. The default is for items
+      // stacked top to bottom.
+      struct insertion
+      {
+         std::size_t          index = 0;
+         point                from = point{};
+         point                to = point{};
+      };
+
+      virtual insertion       insertion_at(context const& ctx, point p) const;
       virtual rect            bounds_of(context const& ctx, std::size_t index) const = 0;
       virtual bool            reverse_index() const { return false; }
 
@@ -115,6 +127,14 @@ namespace cycfi::elements
       void                    focus(std::size_t index);
 
       virtual void            reset();
+
+   protected:
+
+      // Insertion for items in a row (`horizontal`) or a column.
+      insertion               insertion_along(
+                                 context const& ctx, point p
+                               , bool horizontal
+                              ) const;
 
    private:
 

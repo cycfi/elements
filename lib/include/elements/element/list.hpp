@@ -174,6 +174,45 @@ namespace cycfi::elements
       virtual void              get_limits(basic_context const& ctx) const;
    };
 
+   /**
+    * \class hsized_cell_composer
+    *
+    * \brief
+    *    A horizontal cell composer that gives each cell its own width: the
+    *    minimum width of the element composed for it. The height limits
+    *    are the first cell's, as in hfixed_derived_limits_cell_composer.
+    *
+    *    Each width is measured by composing the cell's element, for every
+    *    cell, whenever the list lays out its cells again. Suited to lists
+    *    of modest size whose cells differ in width, such as labels.
+    *
+    * \tparam Base
+    *    The base cell composer type.
+    */
+   template <typename Base = cell_composer>
+   class hsized_cell_composer
+    : public hfixed_derived_limits_cell_composer<Base>
+   {
+   public:
+
+      using base_type = hsized_cell_composer<Base>;
+
+      template <typename... Rest>
+      hsized_cell_composer(Rest&& ...rest)
+       : hfixed_derived_limits_cell_composer<Base>(
+            std::forward<Rest>(rest)...)
+      {}
+
+      float main_axis_size(
+         std::size_t index, basic_context const& ctx) const override
+      {
+         if (index >= this->size())
+            return 0;
+         auto self = const_cast<base_type*>(this);
+         return self->compose(index)->limits(ctx).min.x;
+      }
+   };
+
    template<typename Base = cell_composer>
    using horizontal_fixed_derived_limits_cell_composer
    [[deprecated("Use hfixed_derived_limits_cell_composer instead.")]]
@@ -328,6 +367,33 @@ namespace cycfi::elements
       using ftype = remove_cvref_t<F>;
       using return_type =
          hfixed_derived_limits_cell_composer<
+            fixed_length_cell_composer<
+               function_cell_composer<ftype>
+            >
+         >;
+      return share(return_type{size, std::forward<ftype>(compose)});
+   }
+
+   /**
+    * \brief
+    *    Create a fixed length horizontal cell composer whose cells each
+    *    take the width of their own element, given the number of elements
+    *    and a compose function. See hsized_cell_composer.
+    * \tparam F
+    *    The function type used for composing cells.
+    * \param size
+    *    The number of cells.
+    * \param compose
+    *    Function used to compose the cells.
+    * @return
+    *     Shared pointer to a cell composer.
+    */
+   template<typename F>
+   inline auto basic_hcell_sizing_composer(std::size_t size, F&& compose)
+   {
+      using ftype = remove_cvref_t<F>;
+      using return_type =
+         hsized_cell_composer<
             fixed_length_cell_composer<
                function_cell_composer<ftype>
             >

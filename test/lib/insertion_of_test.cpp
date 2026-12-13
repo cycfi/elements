@@ -236,3 +236,38 @@ TEST_CASE("insertion_of: a flow", "[insertion_of]")
       CHECK(f.round_trips(*c));
    }
 }
+
+TEST_CASE("insertion_of: a row of cells, each its own width"
+ , "[insertion_of]")
+{
+   std::vector<float> widths = {40, 90, 25, 60};
+   auto make = [&](std::size_t i)
+   {
+      return share(fixed_size({widths[i], 20}, box(cell_color)));
+   };
+   auto c = share(hlist(basic_hcell_sizing_composer(widths.size(), make)
+    , false));
+   fixture f{c};
+   auto r = [&](std::size_t i) { return f.item(*c, i); };
+
+   // End to end, each as wide as its element.
+   for (std::size_t i = 0; i != widths.size(); ++i)
+   {
+      CHECK(r(i).width() == widths[i]);
+      CHECK(r(i).height() == 20);
+      if (i > 0)
+         CHECK(r(i).left == r(i-1).right);
+   }
+   CHECK(f.round_trips(*c));
+
+   // Moved, the widths go with the cells.
+   move_indices(widths, 0, {2, 3});
+   c->move(0, {2, 3});
+   f.relayout();
+   CHECK(r(0).width() == 25);
+   CHECK(r(1).width() == 60);
+   CHECK(r(2).width() == 40);
+   CHECK(r(3).width() == 90);
+   CHECK(r(3).left == r(2).right);
+   CHECK(f.round_trips(*c));
+}

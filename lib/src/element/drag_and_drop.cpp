@@ -139,6 +139,7 @@ namespace cycfi::elements
          _scroll_into_view = false;
          show(ctx);
       }
+      draw_selection(ctx);
       proxy_base::draw(ctx);
       auto c = find_subject<composite_base*>(this);
       if (!c)
@@ -350,6 +351,119 @@ namespace cycfi::elements
          _shift = false;
       }
       return r;
+   }
+
+   namespace
+   {
+      // The region of a run of adjacent items, as a text editor's
+      // selection: the items on a line joined, spaces included; a line
+      // with lines after it reaches the right of `box`, and one with lines
+      // before it the left; lines meet halfway across the space between.
+      void add_regions(
+         std::vector<rect> const& run, rect const& box
+       , std::vector<rect>& out)
+      {
+         std::vector<rect> lines;
+         for (auto const& r : run)
+         {
+            if (!lines.empty())
+            {
+               auto& line = lines.back();
+               bool const same = r.left >= line.right - 0.5f
+                  && r.top < line.bottom && r.bottom > line.top;
+               if (same)
+               {
+                  line.right = r.right;
+                  line.top = std::min(line.top, r.top);
+                  line.bottom = std::max(line.bottom, r.bottom);
+                  continue;
+               }
+            }
+            lines.push_back(r);
+         }
+         for (std::size_t i = 0; i != lines.size(); ++i)
+         {
+            if (i + 1 < lines.size())
+               lines[i].right = std::max(lines[i].right, box.right);
+            if (i > 0)
+            {
+               lines[i].left = std::min(lines[i].left, box.left);
+               auto& above = lines[i-1];
+               if (lines[i].top > above.bottom)
+                  above.bottom = lines[i].top =
+                     (above.bottom + lines[i].top) / 2;
+            }
+         }
+         out.insert(out.end(), lines.begin(), lines.end());
+      }
+   }
+
+   // The selection, under the items: see highlight_style.
+   void drop_inserter_element::draw_selection(context const& ctx)
+   {
+      auto* c = find_subject<composite_base*>(this);
+      if (!c)
+         return;
+      auto indices = selection().indices;
+      if (indices.empty())
+         return;
+      std::sort(indices.begin(), indices.end());
+      auto const n = item_count(ctx);
+
+      in_context_do(ctx, *c, [&](context const& cctx)
+      {
+         highlight_shapes shapes;
+         std::vector<rect> run;
+         std::size_t prev = 0;
+         for (auto i : indices)
+         {
+            if (i >= n)
+               break;
+            auto const r = c->item_bounds(cctx, i);
+            if (!run.empty() && i != prev + 1)
+            {
+               add_regions(run, cctx.bounds, shapes.regions);
+               run.clear();
+            }
+            shapes.items.push_back(r);
+            run.push_back(r);
+            prev = i;
+         }
+         if (!run.empty())
+            add_regions(run, cctx.bounds, shapes.regions);
+
+         if (on_draw_selection)
+         {
+            on_draw_selection(cctx, shapes);
+            return;
+         }
+
+         auto& cnv = cctx.canvas;
+         auto const color = get_theme().indicator_color;
+         cnv.begin_path();
+         switch (highlight)
+         {
+            case highlight_style::region:
+               for (auto const& r : shapes.regions)
+                  cnv.add_rect(r);
+               cnv.fill_style(color.opacity(0.6));
+               cnv.fill();
+               break;
+            case highlight_style::item_fill:
+               for (auto const& r : shapes.items)
+                  cnv.add_round_rect(r, 2);
+               cnv.fill_style(color.opacity(0.6));
+               cnv.fill();
+               break;
+            case highlight_style::item_outline:
+               for (auto const& r : shapes.items)
+                  cnv.add_round_rect(r.inset(-3, -3), 5);
+               cnv.stroke_style(color);
+               cnv.line_width(2.5);
+               cnv.stroke();
+               break;
+         }
+      });
    }
 
    // A click on a gap is the inserter's, press and release; one on an
@@ -1260,9 +1374,11 @@ namespace cycfi::elements
       return {{e_limits.min.x, e_limits.min.y}, {full_extent, e_limits.max.y}};
    }
 
+   // Selected, its highlight; in a drop inserter, the inserter draws it.
    void draggable_element::draw(context const& ctx)
    {
-      if (ctx.enabled && is_selected() && is_enabled())
+      if (ctx.enabled && is_selected() && is_enabled()
+         && !find_parent<drop_inserter_element*>(ctx))
       {
          auto& canvas_ = ctx.canvas;
 

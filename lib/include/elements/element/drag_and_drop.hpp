@@ -189,6 +189,23 @@ namespace cycfi::elements
          std::function<void(std::size_t index, point p)>;
       using on_activate_function = std::function<void(std::size_t index)>;
 
+      // How the selection is drawn. region: one fill over each run of
+      // adjacent selected items, the spaces between them included, as a
+      // text editor draws a selection across words and lines. item_outline:
+      // a border around each selected item. item_fill: each item filled.
+      enum class highlight_style { region, item_outline, item_fill };
+
+      // The selection's shapes, in the items' coordinates: each selected
+      // item's bounds, and the region rectangles of each run.
+      struct highlight_shapes
+      {
+         std::vector<rect>    items;
+         std::vector<rect>    regions;
+      };
+
+      using on_draw_selection_function =
+         std::function<void(context const& ctx, highlight_shapes const&)>;
+
                               drop_inserter_element(std::initializer_list<std::string> mime_types_);
 
       void                    draw(context const& ctx) override;
@@ -225,6 +242,11 @@ namespace cycfi::elements
       on_place_function       on_place;
       on_context_function     on_context;
       on_activate_function    on_activate;
+
+      // The selection's look; on_draw_selection, if set, draws it instead,
+      // under the items. The items themselves draw no highlight.
+      highlight_style         highlight = highlight_style::region;
+      on_draw_selection_function on_draw_selection;
 
       int                     insertion_pos() const { return _insertion_pos; }
       int                     insertion_point() const;
@@ -287,6 +309,7 @@ namespace cycfi::elements
       void                    place(int ix);
       void                    end_insertion();
       void                    show(context const& ctx);
+      void                    draw_selection(context const& ctx);
       bool                    insert_at(
                                  context const& ctx, drop_info const& info
                                , std::size_t ix

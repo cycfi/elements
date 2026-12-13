@@ -1690,6 +1690,65 @@ TEST_CASE("insertion point: shift click and shift, in a row"
    CHECK(selected() == sel{1, 2, 3});
 }
 
+namespace
+{
+   using shapes_type = drop_inserter_element::highlight_shapes;
+
+   // The regions, top to bottom, leave no space between them.
+   bool no_gaps(std::vector<rect> const& v)
+   {
+      for (std::size_t i = 1; i < v.size(); ++i)
+      {
+         if (v[i].top != v[i-1].bottom)
+            return false;
+      }
+      return true;
+   }
+}
+
+TEST_CASE("selection highlight: regions in a list and a row"
+ , "[selection_highlight]")
+{
+   list_fixture f{"abcdefg"};
+   CHECK(f.di->highlight
+      == drop_inserter_element::highlight_style::region);
+   shapes_type got;
+   f.di->on_draw_selection = [&](context const&, shapes_type const& s)
+   {
+      got = s;
+   };
+
+   // Items 1 to 3 and 5: two runs.
+   f.s->set_selection({1, 2, 3, 5});
+   f.draw();
+   REQUIRE(got.items.size() == 4);
+   CHECK(got.items[0] == f.row(1));
+   CHECK(got.items[3] == f.row(5));
+   REQUIRE(got.regions.size() == 4);
+   CHECK(got.regions[0].top == f.row(1).top);
+   CHECK(got.regions[2].bottom == f.row(3).bottom);
+   CHECK(no_gaps({got.regions.begin(), got.regions.begin() + 3}));
+   CHECK(got.regions[3] == f.row(5));
+
+   // A row: one region over the items and the spaces between them.
+   list_fixture h{"abcd", true};
+   h.di->on_draw_selection = [&](context const&, shapes_type const& s)
+   {
+      got = s;
+   };
+   h.s->set_selection({1, 2});
+   h.draw();
+   REQUIRE(got.regions.size() == 1);
+   CHECK(got.regions[0].left == h.row(1).left);
+   CHECK(got.regions[0].right == h.row(2).right);
+
+   // Nothing selected, nothing drawn.
+   got = {};
+   h.s->set_selection({});
+   h.draw();
+   CHECK(got.items.empty());
+}
+
 TEST_CASE("insertion point: no hover for a second after an edit"
  , "[insertion_point]")
 {
@@ -2163,6 +2222,37 @@ TEST_CASE("flow insertion point: shift click and shift"
    CHECK(f.selection() == sel{0});
    f.click_at(f.right_of(5), mod_shift);
    CHECK(f.selection() == sel{1, 2, 3, 4, 5});
+}
+
+TEST_CASE("flow selection highlight: a region across rows"
+ , "[selection_highlight]")
+{
+   // Rows of three: a b c / d e f / g.
+   flow_fixture f{"abcdefg"};
+   drop_inserter_element::highlight_shapes got;
+   rect box;
+   f.di->on_draw_selection =
+      [&](context const& ctx
+       , drop_inserter_element::highlight_shapes const& s)
+      {
+         got = s;
+         box = ctx.bounds;
+      };
+
+   // b to e: the first row's part to the right edge, the second's from
+   // the left edge, with no space between them.
+   f.s->set_selection({1, 2, 3, 4});
+   f.relayout();
+   REQUIRE(got.regions.size() == 2);
+   auto const& r0 = got.regions[0];
+   auto const& r1 = got.regions[1];
+   CHECK(r0.left == f.cell(1).left);
+   CHECK(r0.right == box.right);
+   CHECK(r1.left == box.left);
+   CHECK(r1.right == f.cell(4).right);
+   CHECK(r0.top == f.cell(1).top);
+   CHECK(r1.bottom == f.cell(4).bottom);
+   CHECK(r0.bottom == r1.top);
 }
 
 #endif // headless

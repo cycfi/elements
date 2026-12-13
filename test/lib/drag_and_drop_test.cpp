@@ -364,7 +364,7 @@ TEST_CASE("drop inserter: tracking and drop", "[drag_and_drop]")
    fixture f{4};
    std::vector<std::size_t> ixs;
    int calls = 0;
-   f.di->on_drop = [&](drop_info const& info, std::size_t ix)
+   f.di->on_paste = [&](drop_info const& info, std::size_t ix)
    {
       ++calls;
       ixs.push_back(ix);
@@ -386,15 +386,15 @@ TEST_CASE("drop inserter: tracking and drop", "[drag_and_drop]")
    CHECK(!f.tv.view_.drop({f.files, f.below(1)}));
    CHECK(calls == 0);
 
-   // Dropping passes the position to on_drop, then clears it.
+   // Dropping passes the position to on_paste, then clears it.
    f.hover(f.above(3));
    CHECK(f.tv.view_.drop({f.files, f.above(3)}));
    CHECK(ixs == std::vector<std::size_t>{3});
    CHECK(f.di->insertion_pos() == -1);
    CHECK(!f.di->is_tracking());
 
-   // The drop's result is on_drop's.
-   f.di->on_drop = [&](drop_info const&, std::size_t) { return false; };
+   // The drop's result is on_paste's.
+   f.di->on_paste = [&](drop_info const&, std::size_t) { return false; };
    f.hover(f.above(0));
    CHECK(!f.tv.view_.drop({f.files, f.above(0)}));
    CHECK(f.di->insertion_pos() == -1);

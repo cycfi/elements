@@ -10,8 +10,13 @@
 #include <elements/element/tracker.hpp>
 #include <elements/element/floating.hpp>
 #include <elements/element/selection.hpp>
+#include <elements/support/payload.hpp>
+#include <elements/support/undo_anchor.hpp>
+#include <chrono>
 #include <functional>
 #include <set>
+#include <utility>
+#include <vector>
 
 namespace cycfi::elements
 {
@@ -127,8 +132,14 @@ namespace cycfi::elements
     *    selections. Client-supplied callback functions allow external
     *    application data to synchronize with the GUI list representation.
     *
+    * \var on_drop_function on_paste
+    *    The callback that inserts a payload's items at an index: on a
+    *    paste, a drop from outside, and an undone erase. It returns true
+    *    if it took them. Unset, on_drop is called instead.
+    *
     * \var on_drop_function on_drop
-    *    The callback that gets invoked when a drop event is detected.
+    *    Deprecated: the older name of on_paste, called when on_paste is
+    *    unset.
     *
     * \var on_move_function on_move
     *    The callback that gets invoked when items in the list need to be
@@ -140,7 +151,27 @@ namespace cycfi::elements
     *
     * \var on_select_function on_select
     *    The callback that gets invoked when a selection is made in the list.
+    *
+    * \var on_copy_function on_copy
+    *    The callback that turns items into a payload, the mirror of
+    *    on_paste: on a copy or cut, and on an erase, to keep the items
+    *    for undo. Unset, copy and cut do nothing, and erases and drops
+    *    are not undoable. Moves are, with or without it.
+    *
+    *    With any of on_paste, on_place, on_context or on_activate set, the
+    *    inserter also keeps an insertion point, a gap index, as a text
+    *    editor keeps a caret: see insertion_point(). Over the gap where a
+    *    click would place it, the cursor is a crosshair: see hover_pos().
     */
+   // The copies and moves the compiler writes for the class touch the
+   // deprecated on_drop; only an app's own use of it should warn.
+#if defined(_MSC_VER)
+# pragma warning(push)
+# pragma warning(disable: 4996)
+#else
+# pragma GCC diagnostic push
+# pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#endif
    class drop_inserter_element : public drop_receiver
    {
    public:
@@ -151,33 +182,213 @@ namespace cycfi::elements
       using on_move_function = std::function<void(std::size_t pos, indices_type const& indices)>;
       using on_delete_function = std::function<void(indices_type const& indices)>;
       using on_select_function = std::function<void(indices_type const& indices, std::size_t latest)>;
+      using on_copy_function =
+         std::function<payload(indices_type const& indices)>;
+      using on_place_function = std::function<void(int index)>;
+      using on_context_function =
+         std::function<void(std::size_t index, point p)>;
+      using on_activate_function = std::function<void(std::size_t index)>;
 
                               drop_inserter_element(std::initializer_list<std::string> mime_types_);
 
       void                    draw(context const& ctx) override;
       void                    track_drop(context const& ctx, drop_info const& info, cursor_tracking status) override;
       bool                    drop(context const& ctx, drop_info const& info) override;
+      element*                hit_test(
+                                 context const& ctx, point p
+                               , bool leaf, bool control
+                              ) override;
       bool                    click(context const& ctx, mouse_button btn) override;
       bool                    key(context const& ctx, key_info k) override;
+      bool                    cursor(
+                                 context const& ctx, point p
+                               , cursor_tracking status
+                              ) override;
       bool                    wants_focus() const override { return true; }
+      void                    begin_focus(focus_request req) override;
+      bool                    end_focus() override;
 
+      [[deprecated("Use on_paste")]]
       on_drop_function        on_drop = [](drop_info const&, std::size_t){ return false; };
       on_move_function        on_move = [](std::size_t, indices_type const&){};
       on_delete_function      on_erase = [](indices_type const&){};
       on_select_function      on_select = [](indices_type const&, std::size_t){};
+      on_copy_function        on_copy;
+      on_drop_function        on_paste;
+
+      // The insertion point's callbacks, each with its gap index. A click
+      // on a gap, the arrows or Enter place it, and the selection and the
+      // insertion point clear each other. on_place: placed or moved, -1
+      // when cleared. on_context: a right click on a gap, with the point,
+      // after placing it there. on_activate: a double click on a gap, or
+      // Enter with it placed.
+      on_place_function       on_place;
+      on_context_function     on_context;
+      on_activate_function    on_activate;
 
       int                     insertion_pos() const { return _insertion_pos; }
+      int                     insertion_point() const;
+      int                     hover_pos() const { return _hover_pos; }
+      bool                    has_insertion_point() const;
       void                    move(indices_type const& indices);
       void                    erase(indices_type const& indices);
       std::string             class_name() const override;
 
+      // The selection to the clipboard; cut erases it too, and paste
+      // drops what the clipboard holds after it. Cut and paste are
+      // undoable, as the gestures are, on the view's undo stack.
+      bool                    copy() const;
+      bool                    cut(view& v);
+      bool                    paste(view& v);
+
+      // Inserts the payload's items at `ix` through on_paste, as a paste
+      // there: one insert for a menu, a palette's drop and a paste.
+      bool                    insert(
+                                 view& v, payload const& pl, std::size_t ix
+                              );
+
+      // Ends the undo steps of this inserter: call it when the data
+      // changes other than through it.
+      void                    clear_undo();
+
+      // Scrolls the insertion point, or the selection, into view at the
+      // next draw, when the layout is current, as the text box does.
+      void                    scroll_into_view() { _scroll_into_view = true; }
+
    private:
 
+      friend class draggable_element;
+
+      // The selection and the insertion point, as an undo step restores
+      // them.
+      struct selection_state
+      {
+         indices_type         indices;
+         int                  start = -1;
+         int                  end = -1;
+         int                  insertion = -1;
+      };
+
+      bool                    edit_key(context const& ctx, key_info k);
+      bool                    gap_at(
+                                 context const& ctx, point p, std::size_t& ix
+                              );
+      bool                    gap_click(context const& ctx, mouse_button btn);
+      bool                    shift_click(context const& ctx, mouse_button btn);
+      int                     gap_anchor() const;
+      void                    select_gaps(
+                                 context const& ctx, int anchor, int active
+                              );
+      bool                    caret_key(context const& ctx, key_info k);
+      void                    move_caret(
+                                 context const& ctx, int dir, bool extend
+                              );
+      void                    place(context const& ctx, int ix);
+      void                    place(int ix);
+      void                    end_insertion();
+      void                    show(context const& ctx);
+      bool                    insert_at(
+                                 context const& ctx, drop_info const& info
+                               , std::size_t ix
+                              );
+      bool                    replace(
+                                 context const& ctx, drop_info const& info
+                               , selection_state const& before
+                              );
+      void                    restore(
+                                 indices_type const& indices
+                               , std::vector<payload> const& saved
+                              );
+      bool                    paste_items(
+                                 drop_info const& info, std::size_t ix
+                              );
+      bool                    erases() const;
+      bool                    copy(indices_type const& indices) const;
+      bool                    paste(context const& ctx);
+      bool                    drop_items(
+                                 context const& ctx, drop_info const& info
+                               , std::size_t ix, std::size_t& added
+                              );
+      void                    let_go_focus(indices_type const& indices);
+      void                    apply_move(
+                                 std::size_t pos, indices_type const& indices
+                              );
+      void                    apply_erase(indices_type const& indices);
+      std::size_t             item_count(basic_context const& ctx) const;
+      selection_state         selection() const;
+      void                    select(
+                                 context const& ctx, selection_state const& s
+                              );
+
+      // The gestures, each recorded as an undo step.
+      void                    move_step(view& v, indices_type const& indices);
+      void                    erase_step(view& v, indices_type const& indices);
+
+      void                    add_move_undo(
+                                 view& v, std::size_t pos, indices_type indices
+                               , selection_state before, selection_state after
+                              );
+      void                    add_erase_undo(
+                                 view& v, indices_type indices
+                               , std::vector<payload> saved
+                               , selection_state before, selection_state after
+                              );
+      void                    add_drop_undo(
+                                 view& v, drop_info info, std::size_t ix
+                               , std::size_t n
+                               , selection_state before, selection_state after
+                              );
+      void                    add_replace_undo(
+                                 view& v, indices_type indices
+                               , std::vector<payload> saved
+                               , drop_info info, std::size_t ix, std::size_t n
+                               , selection_state before, selection_state after
+                              );
+
       int                     _insertion_pos = -1;
+      bool                    _scroll_into_view = false;
+      int                     _insertion_point = -1;
+      int                     _hover_pos = -1;
+      cursor_type             _shown_cursor = cursor_type::arrow; // none
+      bool                    _shift = false;     // held, as keys tell
+
+      // After an edit or a scroll, the items move under a still cursor:
+      // no hover until then, or it would show a gap the user never
+      // pointed at.
+      using clock_type = std::chrono::steady_clock;
+      clock_type::time_point  _hover_quiet_until;
+      void                    quiet_hover();
+      bool                    _focus = false;
+      bool                    _gap_click = false;
+
+      // The ends of a selection the shift arrows made, in gaps: kept, as
+      // the selection's items cannot tell which end moves.
+      int                     _anchor_gap = -1;
+      int                     _active_gap = -1;
+      undo_anchor<drop_inserter_element> _anchor{this};
    };
+#if defined(_MSC_VER)
+# pragma warning(pop)
+#else
+# pragma GCC diagnostic pop
+#endif
+
+   // The insertion point's gap index, or -1 for none.
+   inline int drop_inserter_element::insertion_point() const
+   {
+      return _insertion_point;
+   }
 
    namespace detail
    {
+      // The moves that undo move_indices(v, pos, indices), each a position
+      // and indices as move_indices takes them: one for each run of
+      // consecutive indices, back to where the run was. `indices` sorted,
+      // `pos` no more than the size of `v`.
+      using move_type = std::pair<std::size_t, std::vector<std::size_t>>;
+      std::vector<move_type> inverse_moves(
+         std::size_t pos, std::vector<std::size_t> const& indices);
+
       template <concepts::Element Subject>
       inline proxy<remove_cvref_t<Subject>, drop_inserter_element>
       make_drop_inserter(Subject&& subject, std::initializer_list<std::string> mime_types)

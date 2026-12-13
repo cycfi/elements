@@ -41,6 +41,13 @@ content. The new names are provisional.
     names to insert. ListArranger's sample paths are absolute, since the
     pasteboard drops relative file URLs. HListArranger sizes its cells to
     their names.
+- `b5d21a4a` The inserter draws the selection, under the items, and a
+  selected draggable inside one draws none. `highlight` picks the look:
+  `region` (the default), one fill over each run of adjacent items as a
+  text editor's selection, with no gaps between items or rows;
+  `item_outline`, a border around each item; `item_fill`, the old look.
+  `on_draw_selection` draws it instead, given the items' bounds and the
+  regions.
 
 ## 2026-12-07 -- 1.1 beta 1 (develop; tagged v1.1.0-beta.1)
 

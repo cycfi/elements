@@ -784,6 +784,13 @@ namespace cycfi::elements
       return info;
    }
 
+   rect composite_base::item_bounds(
+      context const& ctx, std::size_t index
+   ) const
+   {
+      return bounds_of(ctx, index);
+   }
+
    composite_base::insertion
    composite_base::insertion_at(context const& ctx, point p) const
    {

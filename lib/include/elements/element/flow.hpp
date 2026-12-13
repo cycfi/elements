@@ -9,6 +9,7 @@
 #include <elements/element/composite.hpp>
 #include <elements/element/tile.hpp>
 #include <functional>
+#include <vector>
 
 namespace cycfi::elements
 {
@@ -76,14 +77,30 @@ namespace cycfi::elements
       // the rows were built from.
       std::size_t             size() const override;
 
+      // Selection and insertion are in the container's indices. A point
+      // finds its row, then its place in the row, as a caret in text.
+      storage const&          items() const override;
+      rect                    item_bounds(
+                                 context const& ctx, std::size_t index
+                              ) const override;
+      insertion               insertion_at(
+                                 context const& ctx, point p
+                              ) const override;
+
    private:
+
+      using indices_type = std::vector<std::size_t>;
 
       // The rows are stale when the container is marked for reflow, or when
       // its size changed since the rows were built.
       bool                    stale() const;
+      std::size_t             row_of(std::size_t index) const;
 
       flowable_container&     _flowable;
       std::size_t             _flowable_size = 0;
+
+      // The first item of each row, then the number of items.
+      indices_type            _first;
    };
 
    /**

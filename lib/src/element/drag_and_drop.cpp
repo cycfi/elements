@@ -221,15 +221,20 @@ namespace cycfi::elements
       }
    }
 
+   // A list erases its cells, then on_erase the application's data. A
+   // composite whose items are not its own elements, as a flow's, has
+   // them erased by on_erase alone.
    void drop_inserter_element::erase(indices_type const& indices)
    {
-      if (auto* c = find_subject<list*>(&subject()))
-      {
-         c->erase(indices);
-         on_erase(indices);
-         if (auto s = find_subject<selection_list_element*>(this))
-            s->select_none();
-      }
+      auto* c = find_subject<composite_base*>(&subject());
+      if (auto* l = find_subject<list*>(&subject()))
+         l->erase(indices);
+      else if (!c || &c->items() == static_cast<storage const*>(c))
+         return;
+
+      on_erase(indices);
+      if (auto s = find_subject<selection_list_element*>(this))
+         s->select_none();
    }
 
    draggable_element::draggable_element(draggable_element const& rhs)
@@ -328,6 +333,32 @@ namespace cycfi::elements
       }
    }
 
+   namespace
+   {
+      // Whether erasing the selected `indices` erases the focus of `p`,
+      // the draggable's composite. In a list, the indices are p's own; in
+      // a flow, p is a row, and they are the flow's items.
+      bool erases_focus(
+         selection_list_element& s
+       , composite_base const& p
+       , std::vector<std::size_t> const& indices
+      )
+      {
+         auto c = find_subject<composite_base*>(&s);
+         bool const own = !c || c == &p;
+         for (std::size_t i : indices)
+         {
+            bool const erased = own?
+               int(i) == p.focus_index() :
+               &c->items().at(i) == p.focus()
+               ;
+            if (erased)
+               return true;
+         }
+         return false;
+      }
+   }
+
    bool draggable_element::key(context const& ctx, key_info k)
    {
       if (k.action == key_action::press || k.action == key_action::repeat)
@@ -360,17 +391,11 @@ namespace cycfi::elements
                         if (indices.size())
                         {
                            auto [p, cctx] = find_composite(ctx);
-                           if (p)
+                           if (p && erases_focus(*s, *p, indices))
                            {
-                              for (int i : indices)
-                              {
-                                 if (i == p->focus_index())
-                                 {
-                                    // Lose the focus if the element to be deleted is the focus
-                                    relinquish_focus(*p, *cctx);
-                                    break;
-                                 }
-                              }
+                              // Lose the focus if the element to be
+                              // deleted is the focus
+                              relinquish_focus(*p, *cctx);
                            }
                            di->erase(std::move(indices));
                            return true;

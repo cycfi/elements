@@ -112,6 +112,15 @@ namespace cycfi::elements
 
       virtual insertion       insertion_at(context const& ctx, point p) const;
       virtual rect            bounds_of(context const& ctx, std::size_t index) const = 0;
+
+      // The items that selection and insertion indices refer to, and the
+      // bounds of one. By default, the composite's own elements; a flow's
+      // are its container's, laid out in rows.
+      virtual storage const&  items() const { return *this; }
+      virtual rect            item_bounds(
+                                 context const& ctx, std::size_t index
+                              ) const;
+
       virtual bool            reverse_index() const { return false; }
 
       using for_each_callback =

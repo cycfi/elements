@@ -30,8 +30,8 @@ content. The new names are provisional.
     deprecated, and used when `on_paste` is unset. Moves, erases, drops and
     pastes are undoable through `view::add_undo`.
   - Paste replaces a selection, else inserts at the insertion point, else
-    appends. The insertion point, a gap index, is enabled when any of
-    `on_paste`, `on_place`, `on_context` or `on_activate` is set. A click
+    appends. The insertion point, a gap index, is enabled when
+    `on_paste` or `on_context` is set. A click
     within 3 px of a gap, or on empty space, places it; the arrows move it,
     and shift with the arrows or a click extends a selection from it.
   - Over a gap the cursor is a crosshair, except with shift held; for a
@@ -42,12 +42,18 @@ content. The new names are provisional.
     pasteboard drops relative file URLs. HListArranger sizes its cells to
     their names.
 - `b5d21a4a` The inserter draws the selection, under the items, and a
-  selected draggable inside one draws none. `highlight` picks the look:
-  `region` (the default), one fill over each run of adjacent items as a
-  text editor's selection, with no gaps between items or rows;
-  `item_outline`, a border around each item; `item_fill`, the old look.
-  `on_draw_selection` draws it instead, given the items' bounds and the
-  regions.
+  selected draggable inside one draws none. The default is one fill over
+  each run of adjacent items as a text editor's selection, with no gaps
+  between items or rows.
+- `b558e4ad` The API trimmed to what apps use: `on_place`, `on_activate`,
+  `clear_undo`, `paste(view&)`, `on_draw_selection` and the other
+  highlight looks are gone, and the insertion point, hover, copy and cut
+  accessors are private. The tests observe them through pixels, the
+  cursor, the keys and the clipboard. `hilite` picks the selection's look:
+  `region` (the default), drawn as one path so rows meet with no seam;
+  `box`, a frame and a light fill around each item, for drawn items such
+  as icons; `none`, for items that draw their own from their draggable's
+  `is_selected()`.
 
 ## 2026-12-07 -- 1.1 beta 1 (develop; tagged v1.1.0-beta.1)
 

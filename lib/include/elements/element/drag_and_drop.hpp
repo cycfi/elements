@@ -158,10 +158,10 @@ namespace cycfi::elements
     *    for undo. Unset, copy and cut do nothing, and erases and drops
     *    are not undoable. Moves are, with or without it.
     *
-    *    With any of on_paste, on_place, on_context or on_activate set, the
-    *    inserter also keeps an insertion point, a gap index, as a text
-    *    editor keeps a caret: see insertion_point(). Over the gap where a
-    *    click would place it, the cursor is a crosshair: see hover_pos().
+    *    With on_paste or on_context set, the inserter also keeps an
+    *    insertion point, a gap index, as a text editor keeps a caret. A
+    *    paste goes there. Over the gap where a click would place it, the
+    *    cursor is a crosshair.
     */
    // The copies and moves the compiler writes for the class touch the
    // deprecated on_drop; only an app's own use of it should warn.
@@ -184,27 +184,16 @@ namespace cycfi::elements
       using on_select_function = std::function<void(indices_type const& indices, std::size_t latest)>;
       using on_copy_function =
          std::function<payload(indices_type const& indices)>;
-      using on_place_function = std::function<void(int index)>;
       using on_context_function =
          std::function<void(std::size_t index, point p)>;
-      using on_activate_function = std::function<void(std::size_t index)>;
 
-      // How the selection is drawn. region: one fill over each run of
-      // adjacent selected items, the spaces between them included, as a
-      // text editor draws a selection across words and lines. item_outline:
-      // a border around each selected item. item_fill: each item filled.
-      enum class highlight_style { region, item_outline, item_fill };
-
-      // The selection's shapes, in the items' coordinates: each selected
-      // item's bounds, and the region rectangles of each run.
-      struct highlight_shapes
-      {
-         std::vector<rect>    items;
-         std::vector<rect>    regions;
-      };
-
-      using on_draw_selection_function =
-         std::function<void(context const& ctx, highlight_shapes const&)>;
+      // How the inserter draws the selection, under the items. region:
+      // one fill over each run of adjacent selected items, the spaces
+      // between them included, as a text editor does; for items that are
+      // text. box: a frame around each selected item, as a photo browser
+      // does; for icons and other drawn items. none: nothing; the items
+      // draw their own, asking their draggable whether it is selected.
+      enum class hilite_style { none, region, box };
 
                               drop_inserter_element(std::initializer_list<std::string> mime_types_);
 
@@ -233,35 +222,18 @@ namespace cycfi::elements
       on_copy_function        on_copy;
       on_drop_function        on_paste;
 
-      // The insertion point's callbacks, each with its gap index. A click
-      // on a gap, the arrows or Enter place it, and the selection and the
-      // insertion point clear each other. on_place: placed or moved, -1
-      // when cleared. on_context: a right click on a gap, with the point,
-      // after placing it there. on_activate: a double click on a gap, or
-      // Enter with it placed.
-      on_place_function       on_place;
+      // A right click on a gap, with its index and the point, after
+      // placing the insertion point there. A click on a gap or the arrows
+      // place it, and the selection and the insertion point clear each
+      // other.
       on_context_function     on_context;
-      on_activate_function    on_activate;
 
-      // The selection's look; on_draw_selection, if set, draws it instead,
-      // under the items. The items themselves draw no highlight.
-      highlight_style         highlight = highlight_style::region;
-      on_draw_selection_function on_draw_selection;
+      hilite_style            hilite = hilite_style::region;
 
       int                     insertion_pos() const { return _insertion_pos; }
-      int                     insertion_point() const;
-      int                     hover_pos() const { return _hover_pos; }
-      bool                    has_insertion_point() const;
       void                    move(indices_type const& indices);
       void                    erase(indices_type const& indices);
       std::string             class_name() const override;
-
-      // The selection to the clipboard; cut erases it too, and paste
-      // drops what the clipboard holds after it. Cut and paste are
-      // undoable, as the gestures are, on the view's undo stack.
-      bool                    copy() const;
-      bool                    cut(view& v);
-      bool                    paste(view& v);
 
       // Inserts the payload's items at `ix` through on_paste, as a paste
       // there: one insert for a menu, a palette's drop and a paste.
@@ -269,17 +241,23 @@ namespace cycfi::elements
                                  view& v, payload const& pl, std::size_t ix
                               );
 
-      // Ends the undo steps of this inserter: call it when the data
-      // changes other than through it.
-      void                    clear_undo();
+   private:
+
+      friend class draggable_element;
+
+      // The insertion point's gap index, or -1 for none, and the gap under
+      // the cursor where a click would place it, or -1.
+      int                     insertion_point() const;
+      int                     hover_gap() const { return _hover_gap; }
+      bool                    has_insertion_point() const;
 
       // Scrolls the insertion point, or the selection, into view at the
       // next draw, when the layout is current, as the text box does.
       void                    scroll_into_view() { _scroll_into_view = true; }
 
-   private:
-
-      friend class draggable_element;
+      // The selection to the clipboard; cut erases it too, undoably.
+      bool                    copy() const;
+      bool                    cut(view& v);
 
       // The selection and the insertion point, as an undo step restores
       // them.
@@ -309,6 +287,16 @@ namespace cycfi::elements
       void                    place(int ix);
       void                    end_insertion();
       void                    show(context const& ctx);
+      // The selection's shapes, in the items' composite's coordinates:
+      // each selected item's bounds, and the rectangles over each run of
+      // adjacent selected items.
+      struct hilite_shapes
+      {
+         std::vector<rect>    items;
+         std::vector<rect>    regions;
+      };
+
+      hilite_shapes           selection_shapes(context const& ctx);
       void                    draw_selection(context const& ctx);
       bool                    insert_at(
                                  context const& ctx, drop_info const& info
@@ -371,7 +359,7 @@ namespace cycfi::elements
       int                     _insertion_pos = -1;
       bool                    _scroll_into_view = false;
       int                     _insertion_point = -1;
-      int                     _hover_pos = -1;
+      int                     _hover_gap = -1;
       cursor_type             _shown_cursor = cursor_type::arrow; // none
       bool                    _shift = false;     // held, as keys tell
 
@@ -396,7 +384,6 @@ namespace cycfi::elements
 # pragma GCC diagnostic pop
 #endif
 
-   // The insertion point's gap index, or -1 for none.
    inline int drop_inserter_element::insertion_point() const
    {
       return _insertion_point;

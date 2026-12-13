@@ -180,7 +180,7 @@ namespace cycfi::elements
       base_type::track_drop(ctx, info, status);
       if (status == cursor_tracking::leaving)
          _insertion_pos = -1;
-      _hover_pos = -1;
+      _hover_gap = -1;
       if (is_tracking())
       {
          static constexpr auto offset = 20;
@@ -322,7 +322,7 @@ namespace cycfi::elements
 
    bool drop_inserter_element::has_insertion_point() const
    {
-      return on_paste || on_place || on_context || on_activate;
+      return on_paste || on_context;
    }
 
    // With an insertion point, the inserter takes a click anywhere in it,
@@ -398,21 +398,19 @@ namespace cycfi::elements
       }
    }
 
-   // The selection, under the items: see highlight_style.
-   void drop_inserter_element::draw_selection(context const& ctx)
+   drop_inserter_element::hilite_shapes
+   drop_inserter_element::selection_shapes(context const& ctx)
    {
+      hilite_shapes shapes;
       auto* c = find_subject<composite_base*>(this);
-      if (!c)
-         return;
       auto indices = selection().indices;
-      if (indices.empty())
-         return;
+      if (!c || indices.empty())
+         return shapes;
       std::sort(indices.begin(), indices.end());
       auto const n = item_count(ctx);
 
       in_context_do(ctx, *c, [&](context const& cctx)
       {
-         highlight_shapes shapes;
          std::vector<rect> run;
          std::size_t prev = 0;
          for (auto i : indices)
@@ -431,39 +429,38 @@ namespace cycfi::elements
          }
          if (!run.empty())
             add_regions(run, cctx.bounds, shapes.regions);
-
-         if (on_draw_selection)
-         {
-            on_draw_selection(cctx, shapes);
-            return;
-         }
-
-         auto& cnv = cctx.canvas;
-         auto const color = get_theme().indicator_color;
-         cnv.begin_path();
-         switch (highlight)
-         {
-            case highlight_style::region:
-               for (auto const& r : shapes.regions)
-                  cnv.add_rect(r);
-               cnv.fill_style(color.opacity(0.6));
-               cnv.fill();
-               break;
-            case highlight_style::item_fill:
-               for (auto const& r : shapes.items)
-                  cnv.add_round_rect(r, 2);
-               cnv.fill_style(color.opacity(0.6));
-               cnv.fill();
-               break;
-            case highlight_style::item_outline:
-               for (auto const& r : shapes.items)
-                  cnv.add_round_rect(r.inset(-3, -3), 5);
-               cnv.stroke_style(color);
-               cnv.line_width(2.5);
-               cnv.stroke();
-               break;
-         }
       });
+      return shapes;
+   }
+
+   // The selection, under the items, in the highlight style.
+   void drop_inserter_element::draw_selection(context const& ctx)
+   {
+      if (hilite == hilite_style::none)
+         return;
+      auto const shapes = selection_shapes(ctx);
+      auto const color = get_theme().indicator_color;
+      auto& cnv = ctx.canvas;
+      cnv.begin_path();
+      if (hilite == hilite_style::region)
+      {
+         // One path, so that where the regions meet shows no seam.
+         for (auto const& r : shapes.regions)
+            cnv.add_rect(r);
+         cnv.fill_style(color.opacity(0.6));
+         cnv.fill();
+      }
+      else
+      {
+         // A light fill, and a frame just outside each item.
+         for (auto const& r : shapes.items)
+            cnv.add_round_rect(r.inset(-3, -3), 5);
+         cnv.fill_style(color.opacity(0.2));
+         cnv.fill_preserve();
+         cnv.stroke_style(color);
+         cnv.line_width(2.5);
+         cnv.stroke();
+      }
    }
 
    // A click on a gap is the inserter's, press and release; one on an
@@ -572,8 +569,6 @@ namespace cycfi::elements
       place(ctx, int(ix));
       if (right)
          on_context(ix, btn.pos);
-      else if (btn.num_clicks == 2 && on_activate)
-         on_activate(ix);
       return true;
    }
 
@@ -689,11 +684,11 @@ namespace cycfi::elements
          && status != cursor_tracking::leaving && !is_tracking()
          && ctx.bounds.includes(p);
       std::size_t ix = 0;
-      _hover_pos = -1;
+      _hover_gap = -1;
       if (over && clock_type::now() >= _hover_quiet_until
          && gap_at(ctx, p, ix))
       {
-         _hover_pos = int(ix);
+         _hover_gap = int(ix);
       }
 
       // Over a gap, the crosshair: a click there places the insertion
@@ -701,7 +696,7 @@ namespace cycfi::elements
       // selects, the arrow. A cell's own cursor wins.
       if (!r && over)
       {
-         auto const type = _hover_pos >= 0 && !_shift
+         auto const type = _hover_gap >= 0 && !_shift
             ? cursor_type::cross_hair : cursor_type::arrow;
          set_cursor(_shown_cursor = type);
          return true;
@@ -715,14 +710,14 @@ namespace cycfi::elements
    void drop_inserter_element::quiet_hover()
    {
       _hover_quiet_until = clock_type::now() + std::chrono::seconds(1);
-      _hover_pos = -1;
+      _hover_gap = -1;
       if (_shown_cursor == cursor_type::cross_hair)
          set_cursor(_shown_cursor = cursor_type::arrow);
    }
 
-   // The arrows and Enter, as a text editor's: the arrows move the
-   // insertion point a gap, or collapse the selection to its start or
-   // end; with shift, they extend it into a selection an item at a time.
+   // The arrows, as a text editor's: they move the insertion point a
+   // gap, or collapse the selection to its start or end; with shift,
+   // they extend it into a selection an item at a time.
    bool drop_inserter_element::caret_key(context const& ctx, key_info k)
    {
       if (k.action != key_action::press && k.action != key_action::repeat)
@@ -740,13 +735,6 @@ namespace cycfi::elements
          case key_code::down:
          case key_code::right:
             move_caret(ctx, +1, shift);
-            return true;
-         case key_code::enter:
-         case key_code::kp_enter:
-            if (shift || _insertion_point < 0 || !on_activate)
-               return false;
-            on_activate(std::min<std::size_t>(
-               _insertion_point, item_count(ctx)));
             return true;
          default:
             return false;
@@ -828,11 +816,7 @@ namespace cycfi::elements
 
    void drop_inserter_element::place(int ix)
    {
-      if (ix == _insertion_point)
-         return;
       _insertion_point = ix;
-      if (on_place)
-         on_place(ix);
    }
 
    // A selection clears the insertion point.
@@ -971,13 +955,6 @@ namespace cycfi::elements
       return true;
    }
 
-   bool drop_inserter_element::paste(view& v)
-   {
-      bool r = false;
-      v.in_context_do(*this, [&](context const& ctx) { r = paste(ctx); });
-      return r;
-   }
-
    // What the clipboard holds of the types the inserter takes replaces
    // the selection, or goes at the insertion point, or at the end, as in
    // a text editor. The selection is replaced only if its erase can be
@@ -1079,11 +1056,6 @@ namespace cycfi::elements
       auto const runs = runs_of(indices);
       for (std::size_t r = 0; r != runs.size() && r != saved.size(); ++r)
          paste_items(drop_info{saved[r], point{}}, runs[r].first);
-   }
-
-   void drop_inserter_element::clear_undo()
-   {
-      _anchor = undo_anchor<drop_inserter_element>{this};
    }
 
    // on_paste at `ix`, and the number of items it added.

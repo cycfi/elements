@@ -11,6 +11,9 @@
    sent through the headless host, so these cases run there.
 =============================================================================*/
 #include "test_support.hpp"
+#include <algorithm>
+#include <array>
+#include <cmath>
 #include <chrono>
 #include <string>
 #include <thread>
@@ -33,6 +36,77 @@ namespace
    auto constexpr cell_color = rgba(90, 90, 100, 255);
    auto constexpr cell_w = 40.0f;
    auto constexpr cell_h = 20.0f;
+
+   // The pixel at device pixel (x, y) of the view's image: B, G, R, A,
+   // premultiplied. Off the image, all zero.
+   std::array<int, 4> pixel(test_view& tv, int x, int y)
+   {
+      auto const size = tv.img.bitmap_size();
+      if (x < 0 || y < 0 || x >= int(size.x) || y >= int(size.y))
+         return {0, 0, 0, 0};
+      auto px = reinterpret_cast<std::uint8_t const*>(tv.img.pixels());
+      auto p = px + 4 * (std::size_t(y) * std::size_t(size.x) + x);
+      return {p[0], p[1], p[2], p[3]};
+   }
+
+   // Whether the line from `a` to `b`, in the view's coordinates, shows
+   // the insertion point: the indicator color, nearly opaque, on both
+   // device pixels it covers, at a quarter, half and three quarters of
+   // its length. The selection's fill, at 0.6, is far less blue; the
+   // cells and the background have little blue at all. At scale 2, the
+   // line, 1 wide on a whole coordinate, covers two device pixels fully.
+   bool shows_line(test_view& tv, point a, point b)
+   {
+      auto const s = tv.img.scale();
+      auto blue = [&](float x, float y)
+      {
+         return pixel(tv, int(std::floor(x)), int(std::floor(y)))[0] >= 190;
+      };
+      if (a == b)
+         return false;
+      for (float t : {0.25f, 0.5f, 0.75f})
+      {
+         auto const x = (a.x + t * (b.x - a.x)) * s;
+         auto const y = (a.y + t * (b.y - a.y)) * s;
+         bool const on = a.x == b.x
+            ? blue(x - 0.5f, y) && blue(x + 0.5f, y)
+            : blue(x, y - 0.5f) && blue(x, y + 0.5f);
+         if (!on)
+            return false;
+      }
+      return true;
+   }
+
+   // The gap, of `n` items in `c`, whose line shows the insertion point,
+   // as drawn: -1 for none, -2 for more than one.
+   int caret_gap(test_view& tv, composite_base& c, std::size_t n)
+   {
+      int found = -1;
+      for (std::size_t i = 0; i <= n; ++i)
+      {
+         composite_base::insertion ins;
+         tv.view_.in_context_do(c, [&](context const& ctx)
+         {
+            ins = c.insertion_of(ctx, i);
+         });
+         if (shows_line(tv, ins.from, ins.to))
+         {
+            if (found >= 0)
+               return -2;
+            found = int(i);
+         }
+      }
+      return found;
+   }
+
+   // Whether the view's cursor is the crosshair, as over a gap, after
+   // the cursor goes to `p`.
+   bool crosshair(
+      view& v, point p, cursor_tracking s = cursor_tracking::hovering)
+   {
+      v.cursor(p, s);
+      return headless::cursor() == cursor_type::cross_hair;
+   }
 
    mouse_button left(point p, bool down)
    {
@@ -78,22 +152,15 @@ namespace
       std::vector<std::pair<std::size_t, sel>> moved;
       std::vector<sel> saved;
       std::vector<sel> selected;
-      std::vector<int> placed;
       std::vector<std::pair<std::size_t, point>> context;
-      std::vector<std::size_t> activated;
    };
 
-   // The insertion point's callbacks, recording each call.
+   // The insertion point's on_context, recording each call.
    void record(drop_inserter_element& di, app_data& data)
    {
-      di.on_place = [&data](int ix) { data.placed.push_back(ix); };
       di.on_context = [&data](std::size_t ix, point p)
       {
          data.context.push_back({ix, p});
-      };
-      di.on_activate = [&data](std::size_t ix)
-      {
-         data.activated.push_back(ix);
       };
    }
 
@@ -103,7 +170,7 @@ namespace
    {
       // Horizontal: a row of the cells, an hlist.
       explicit list_fixture(std::string names, bool horizontal = false)
-       : tv{extent{200, 400}}
+       : tv{extent{200, 400}, 2}
        , across{horizontal}
       {
          data.names = std::move(names);
@@ -198,7 +265,12 @@ namespace
          draw();
       }
 
-      int caret() const { return di->insertion_point(); }
+      // The insertion point, as drawn while the inserter has the focus.
+      int caret()
+      {
+         draw();
+         return caret_gap(tv, *c, size());
+      }
 
       rect inserter()
       {
@@ -493,9 +565,12 @@ TEST_CASE("drop inserter: copy", "[drop_inserter_edit]")
    f.saves();
    set_clipboard({});
 
-   // Nothing selected: nothing copied.
-   CHECK(!f.di->copy());
+   // Nothing selected, only the insertion point: nothing copied.
+   f.click_at(f.gap(2));
+   REQUIRE(f.caret() == 2);
+   CHECK(!f.key(key_code::c, mod_action));
    CHECK(f.data.saved.empty());
+   CHECK(get_clipboard({"text/plain"}).empty());
 
    // The clipboard holds what on_copy makes of the selection.
    f.select(1, 3);
@@ -503,9 +578,10 @@ TEST_CASE("drop inserter: copy", "[drop_inserter_edit]")
    CHECK(f.data.saved == std::vector<sel>{sel{1, 2, 3}});
    CHECK(get_plain_text(get_clipboard({"text/plain"})) == "b\nc\nd");
 
-   // Through the call, as a menu does; the list is as it was.
+   // Again, with another item; the list is as it was, and nothing is
+   // recorded.
    f.click(4, mod_action);
-   CHECK(f.di->copy());
+   CHECK(f.key(key_code::c, mod_action));
    CHECK(get_plain_text(get_clipboard({"text/plain"})) == "b\nc\nd\ne");
    CHECK(f.data.names == "abcde");
    CHECK(!f.tv.view_.has_undo());
@@ -527,9 +603,12 @@ TEST_CASE("drop inserter: cut", "[drop_inserter_edit]")
    CHECK(f.in_step());
    CHECK(f.selection().empty());
 
-   // Nothing selected: nothing cut.
-   CHECK(!f.di->cut(f.tv.view_));
+   // Nothing selected, only the insertion point: nothing cut.
+   f.click_at(f.gap(1));
+   REQUIRE(f.caret() == 1);
+   CHECK(!f.key(key_code::x, mod_action));
    CHECK(f.data.erased.size() == 1);
+   CHECK(f.data.names == "adf");
 }
 
 TEST_CASE("drop inserter: paste", "[drop_inserter_edit]")
@@ -539,9 +618,14 @@ TEST_CASE("drop inserter: paste", "[drop_inserter_edit]")
    set_clipboard({{"text/plain", std::string{"x\ny"}}});
 
    // Neither a selection nor an insertion point: at the end, and the
-   // insertion point after what was pasted.
-   CHECK(f.di->paste(f.tv.view_));
-   f.draw();
+   // insertion point after what was pasted. (A click on an item, and an
+   // action click on it again, give the inserter the focus with
+   // neither.)
+   f.click(2);
+   f.click(2, mod_action);
+   REQUIRE(f.selection().empty());
+   REQUIRE(f.caret() == -1);
+   CHECK(f.key(key_code::v, mod_action));
    CHECK(f.data.dropped == sel{5});
    CHECK(f.data.names == "abcdexy");
    CHECK(f.in_step());
@@ -555,8 +639,7 @@ TEST_CASE("drop inserter: paste", "[drop_inserter_edit]")
    CHECK(f.key(key_code::v, mod_action));
    CHECK(f.data.names == "axybcdexy");
    CHECK(f.caret() == 3);
-   CHECK(f.di->paste(f.tv.view_));
-   f.draw();
+   CHECK(f.key(key_code::v, mod_action));
    CHECK(f.data.names == "axyxybcdexy");
    CHECK(f.caret() == 5);
    CHECK(f.in_step());
@@ -941,8 +1024,10 @@ TEST_CASE("drop inserter undo: a paste", "[drop_inserter_undo]")
       list_fixture f{"abcd"};
       f.saves();
       set_clipboard({{"text/plain", std::string{"x"}}});
-      CHECK(f.di->paste(f.tv.view_));
-      f.draw();
+      f.click(2);
+      f.click(2, mod_action);
+      REQUIRE(f.selection().empty());
+      CHECK(f.key(key_code::v, mod_action));
       REQUIRE(f.data.names == "abcdx");
       REQUIRE(f.caret() == 5);
 
@@ -1044,28 +1129,6 @@ TEST_CASE("drop inserter undo: the inserter gone", "[drop_inserter_undo]")
    }
 }
 
-TEST_CASE("drop inserter undo: clear_undo", "[drop_inserter_undo]")
-{
-   list_fixture f{"abcde"};
-   f.saves();
-   f.select(1, 1);
-   CHECK(f.key(key_code::_delete));
-   f.select(0, 0);
-   CHECK(f.key(key_code::_delete));
-   REQUIRE(f.data.names == "cde");
-
-   // The data changes behind the inserter: its steps no longer apply.
-   f.di->clear_undo();
-   CHECK(!f.undo());
-   CHECK(f.data.names == "cde");
-
-   // Steps after it do.
-   f.select(0, 0);
-   CHECK(f.key(key_code::_delete));
-   CHECK(f.undo());
-   CHECK(f.data.names == "cde");
-}
-
 TEST_CASE("drop inserter undo: no on_copy", "[drop_inserter_undo]")
 {
    list_fixture f{"abcde"};
@@ -1112,14 +1175,12 @@ TEST_CASE("insertion point: a click on a gap, an item, or neither"
    f.click(1);
    CHECK(f.selection() == sel{1});
    CHECK(f.caret() == -1);
-   CHECK(f.data.placed.empty());
 
    // On a gap's line: the insertion point, and the selection cleared.
    f.data.selected.clear();
    f.click_at(f.gap(2));
    CHECK(f.caret() == 2);
    CHECK(f.selection().empty());
-   CHECK(f.data.placed == std::vector<int>{2});
    CHECK(f.data.selected == std::vector<sel>{sel{}});
 
    // Within 3 pixels of it, on either side, still the gap; 4 pixels in,
@@ -1128,11 +1189,9 @@ TEST_CASE("insertion point: a click on a gap, an item, or neither"
    CHECK(f.caret() == 2);
    f.click_at({30, f.row(1).bottom - 3});
    CHECK(f.caret() == 2);
-   CHECK(f.data.placed == std::vector<int>{2});
    f.click_at({30, f.row(2).top + 4});
    CHECK(f.selection() == sel{2});
    CHECK(f.caret() == -1);
-   CHECK(f.data.placed == std::vector<int>{2, -1});
 
    // After the last item, on its bottom edge.
    f.click_at(f.gap(5));
@@ -1167,7 +1226,6 @@ TEST_CASE("insertion point: an empty group", "[insertion_point]")
    record(*f.di, f.data);
    f.click_at(center_point(f.inserter()));
    CHECK(f.caret() == 0);
-   CHECK(f.data.placed == std::vector<int>{0});
 
    f.saves();
    set_clipboard({{"text/plain", std::string{"x\ny"}}});
@@ -1189,21 +1247,23 @@ TEST_CASE("insertion point: a selection or an insertion point, never both"
    // An action click, a select-all and the arrows of the selection list
    // each clear the insertion point.
    f.click_at(f.gap(2));
+   CHECK(f.caret() == 2);
    f.click(4, mod_action);
    CHECK(f.selection() == sel{4});
    CHECK(f.caret() == -1);
 
    f.click_at(f.gap(2));
+   CHECK(f.caret() == 2);
    CHECK(f.selection().empty());
    CHECK(f.key(key_code::a, mod_action));
    CHECK(f.selection() == sel{0, 1, 2, 3, 4});
    CHECK(f.caret() == -1);
 
    f.click_at(f.gap(2));
+   CHECK(f.caret() == 2);
    CHECK(f.key(key_code::down, mod_action));
    CHECK(!f.selection().empty());
    CHECK(f.caret() == -1);
-   CHECK(f.data.placed == std::vector<int>{2, -1, 2, -1, 2, -1});
 
    // Placing it clears the selection, reported to on_select as empty.
    f.data.selected.clear();
@@ -1214,10 +1274,10 @@ TEST_CASE("insertion point: a selection or an insertion point, never both"
    // With no selection to clear, there is nothing to report.
    f.click_at(f.gap(3));
    CHECK(f.data.selected.size() == 1);
-   CHECK(f.data.placed.back() == 3);
+   CHECK(f.caret() == 3);
 }
 
-TEST_CASE("insertion point: on_context and on_activate", "[insertion_point]")
+TEST_CASE("insertion point: on_context", "[insertion_point]")
 {
    list_fixture f{"abcde"};
    record(*f.di, f.data);
@@ -1232,7 +1292,6 @@ TEST_CASE("insertion point: on_context and on_activate", "[insertion_point]")
    REQUIRE(f.data.context.size() == 1);
    CHECK(f.data.context[0].first == 3);
    CHECK(f.data.context[0].second == p);
-   CHECK(f.data.placed == std::vector<int>{3});
 
    // Off the items too; on an item, the selection list's.
    f.click_at({30, f.row(4).bottom + 8}, 0, mouse_button::right);
@@ -1241,22 +1300,18 @@ TEST_CASE("insertion point: on_context and on_activate", "[insertion_point]")
    CHECK(f.data.context.size() == 2);
    CHECK(f.selection() == sel{2});
 
-   // A double click on a gap, and Enter with the insertion point placed.
-   f.click_at(f.gap(1));
-   CHECK(f.data.activated.empty());
+   // A double click on a gap places it, as a click does; Enter is not
+   // the inserter's.
    f.click_at(f.gap(1), 0, mouse_button::left, 2);
-   CHECK(f.data.activated == sel{1});
-   CHECK(f.key(key_code::enter));
-   CHECK(f.data.activated == sel{1, 1});
-
-   // Not a double click on an item, nor Enter with a selection.
-   f.click_at(center_point(f.row(2)), 0, mouse_button::left, 2);
+   CHECK(f.caret() == 1);
+   CHECK(f.selection().empty());
    CHECK(!f.key(key_code::enter));
-   CHECK(f.data.activated.size() == 2);
+   CHECK(f.caret() == 1);
+   CHECK(f.data.context.size() == 2);
    CHECK(f.data.names == "abcde");
 }
 
-TEST_CASE("insertion point: each callback alone enables it"
+TEST_CASE("insertion point: on_paste or on_context alone enables it"
  , "[insertion_point]")
 {
    auto placed = [](list_fixture& f)
@@ -1265,9 +1320,9 @@ TEST_CASE("insertion point: each callback alone enables it"
       return f.caret() == 2 && f.selection().empty();
    };
    {
+      // The fixture's on_paste only.
       list_fixture f{"abcde"};
-      f.no_insertion_point();
-      f.di->on_place = [](int) {};
+      REQUIRE(!f.di->on_context);
       CHECK(placed(f));
    }
    {
@@ -1279,12 +1334,7 @@ TEST_CASE("insertion point: each callback alone enables it"
    {
       list_fixture f{"abcde"};
       f.no_insertion_point();
-      f.di->on_activate = [](std::size_t) {};
-      CHECK(placed(f));
-   }
-   {
-      list_fixture f{"abcde"};
-      CHECK(placed(f));
+      CHECK(!placed(f));
    }
 }
 
@@ -1292,11 +1342,12 @@ TEST_CASE("insertion point: with no callbacks, none", "[insertion_point]")
 {
    list_fixture f{"abcde"};
    f.no_insertion_point();
-   CHECK(!f.di->has_insertion_point());
 
-   // A click on a gap selects the item there; off the items, nothing.
+   // A click on a gap selects the item there, and places nothing; off
+   // the items, nothing.
    f.click_at(f.gap(2));
    CHECK(f.selection() == sel{2});
+   CHECK(f.caret() == -1);
    f.click_at({30, f.row(4).bottom + 8});
    CHECK(f.selection() == sel{2});
    f.click_at(f.gap(3), 0, mouse_button::right);
@@ -1314,18 +1365,16 @@ TEST_CASE("insertion point: with no callbacks, none", "[insertion_point]")
    CHECK(!f.key(key_code::enter));
    CHECK(f.caret() == -1);
 
-   // Set one by one, the others still change nothing: a right click
-   // with no on_context selects, and so does a double click with no
-   // on_activate, which then calls nothing.
-   std::vector<int> placed;
-   f.di->on_place = [&](int ix) { placed.push_back(ix); };
+   // With on_paste and no on_context, a right click selects, and a
+   // double click places the insertion point; Enter is still nobody's.
+   f.di->on_paste = [](drop_info const&, std::size_t) { return false; };
    f.click_at(f.gap(3), 0, mouse_button::right);
    CHECK(f.selection() == sel{3});
    CHECK(f.caret() == -1);
    f.click_at(f.gap(1), 0, mouse_button::left, 2);
    CHECK(f.caret() == 1);
    CHECK(!f.key(key_code::enter));
-   CHECK(placed == std::vector<int>{1});
+   CHECK(f.caret() == 1);
 }
 
 TEST_CASE("insertion point: the arrows", "[insertion_point]")
@@ -1354,14 +1403,16 @@ TEST_CASE("insertion point: the arrows", "[insertion_point]")
    CHECK(f.key(key_code::up));
    CHECK(f.caret() == 0);
    CHECK(f.key(key_code::down));
+   CHECK(f.caret() == 1);
    CHECK(f.key(key_code::right));
    CHECK(f.caret() == 2);
    CHECK(f.key(key_code::left));
    CHECK(f.caret() == 1);
    for (int i = 0; i != 6; ++i)
+   {
       f.key(key_code::down);
-   CHECK(f.caret() == 5);
-   CHECK(f.data.placed == std::vector<int>{5, -1, 0, 1, 2, 1, 2, 3, 4, 5});
+      CHECK(f.caret() == std::min(i + 2, 5));
+   }
    CHECK(f.selection().empty());
 
    // A selection collapses to the gap before its first item, or after
@@ -1473,6 +1524,10 @@ TEST_CASE("insertion point: kept in view", "[insertion_point]")
    f.draw();
    REQUIRE(sc->valign() == 0);
 
+   // A click on the first item gives the inserter the focus, for the
+   // insertion point to show, and the keys.
+   f.click(0);
+
    // An insert at the end scrolls to the insertion point after it, at
    // the next draw, as the text box scrolls to its caret.
    payload pl{{"text/plain", std::string{"x"}}};
@@ -1487,7 +1542,7 @@ TEST_CASE("insertion point: kept in view", "[insertion_point]")
    // The fixture's clicks do not follow the scroll: select directly.
    f.s->set_selection({40});
    f.s->update_selection(40, 40);
-   CHECK(f.di->cut(f.tv.view_));
+   CHECK(f.key(key_code::x, mod_action));
    sc->valign(0);
    f.draw();
    CHECK(f.undo());
@@ -1536,42 +1591,43 @@ TEST_CASE("insertion point: undo restores it", "[insertion_point]")
 
 TEST_CASE("insertion point: the gap under the cursor", "[insertion_point]")
 {
+   // The gap shows as the crosshair. Which gap a point is on, a click
+   // there tells: see the clicks on the same points above.
    list_fixture f{"abcde"};
    auto hover = [&](point p, cursor_tracking s = cursor_tracking::hovering)
    {
-      f.tv.view_.cursor(p, s);
+      bool const r = crosshair(f.tv.view_, p, s);
       f.draw();
-      return f.di->hover_pos();
+      return r;
    };
 
    // Where a click would place the insertion point: a gap, or empty
    // space; on an item's body, none.
-   CHECK(hover(f.gap(2)) == 2);
-   CHECK(hover({30, f.row(1).bottom - 3}) == 2);
-   CHECK(hover(center_point(f.row(2))) == -1);
-   CHECK(hover({30, f.row(4).bottom + 8}) == 5);
-   CHECK(hover({3, f.row(1).top + 6}) == 1);
+   CHECK(hover(f.gap(2)));
+   CHECK(hover({30, f.row(1).bottom - 3}));
+   CHECK(!hover(center_point(f.row(2))));
+   CHECK(hover({30, f.row(4).bottom + 8}));
+   CHECK(hover({3, f.row(1).top + 6}));
 
    // It places nothing.
    CHECK(f.caret() == -1);
    CHECK(f.data.names == "abcde");
 
    // Gone when the cursor leaves the inserter, or the view.
-   CHECK(hover(f.gap(3)) == 3);
-   CHECK(hover({190, 300}) == -1);
-   CHECK(hover(f.gap(3)) == 3);
-   CHECK(hover(f.gap(3), cursor_tracking::leaving) == -1);
+   CHECK(hover(f.gap(3)));
+   CHECK(!hover({190, 300}));
+   CHECK(hover(f.gap(3)));
+   CHECK(!hover(f.gap(3), cursor_tracking::leaving));
 
    // None while a drag is over the inserter.
-   CHECK(hover(f.gap(3)) == 3);
+   CHECK(hover(f.gap(3)));
    payload pl{{"text/plain", std::string{"x"}}};
    auto in = center_point(f.row(0));
    headless::cursor_pos(f.tv.view_, in);
    f.tv.view_.track_drop({pl, in}, cursor_tracking::entering);
-   CHECK(f.di->hover_pos() == -1);
-   CHECK(hover(f.gap(3)) == -1);
+   CHECK(!hover(f.gap(3)));
    f.tv.view_.track_drop({pl, in}, cursor_tracking::leaving);
-   CHECK(hover(f.gap(4)) == 4);
+   CHECK(hover(f.gap(4)));
 }
 
 TEST_CASE("insertion point: the cursor over the inserter"
@@ -1581,17 +1637,14 @@ TEST_CASE("insertion point: the cursor over the inserter"
    list_fixture f{"abcde"};
    set_cursor(cursor_type::arrow);
    f.tv.view_.cursor(f.gap(2), cursor_tracking::hovering);
-   CHECK(f.di->hover_pos() == 2);
    CHECK(headless::cursor() == cursor_type::cross_hair);
 
    // On an item: the arrow.
    f.tv.view_.cursor(center_point(f.row(2)), cursor_tracking::hovering);
-   CHECK(f.di->hover_pos() == -1);
    CHECK(headless::cursor() == cursor_type::arrow);
 
    // Back on a gap, past the last item: the crosshair again.
    f.tv.view_.cursor({30, f.row(4).bottom + 8}, cursor_tracking::hovering);
-   CHECK(f.di->hover_pos() == 5);
    CHECK(headless::cursor() == cursor_type::cross_hair);
 
    // With no insertion point, the cursor is left alone.
@@ -1673,7 +1726,6 @@ TEST_CASE("insertion point: shift click and shift, in a row"
    f.click_at(f.gap(1));
    REQUIRE(f.caret() == 1);
    f.tv.view_.cursor(f.gap(3), cursor_tracking::hovering);
-   CHECK(f.di->hover_pos() == 3);
    CHECK(headless::cursor() == cursor_type::cross_hair);
    headless::cursor_pos(f.tv.view_, f.gap(3));
    f.tv.view_.key({key_code::left_shift, key_action::press, mod_shift});
@@ -1690,65 +1742,6 @@ TEST_CASE("insertion point: shift click and shift, in a row"
    CHECK(selected() == sel{1, 2, 3});
 }
 
-namespace
-{
-   using shapes_type = drop_inserter_element::highlight_shapes;
-
-   // The regions, top to bottom, leave no space between them.
-   bool no_gaps(std::vector<rect> const& v)
-   {
-      for (std::size_t i = 1; i < v.size(); ++i)
-      {
-         if (v[i].top != v[i-1].bottom)
-            return false;
-      }
-      return true;
-   }
-}
-
-TEST_CASE("selection highlight: regions in a list and a row"
- , "[selection_highlight]")
-{
-   list_fixture f{"abcdefg"};
-   CHECK(f.di->highlight
-      == drop_inserter_element::highlight_style::region);
-   shapes_type got;
-   f.di->on_draw_selection = [&](context const&, shapes_type const& s)
-   {
-      got = s;
-   };
-
-   // Items 1 to 3 and 5: two runs.
-   f.s->set_selection({1, 2, 3, 5});
-   f.draw();
-   REQUIRE(got.items.size() == 4);
-   CHECK(got.items[0] == f.row(1));
-   CHECK(got.items[3] == f.row(5));
-   REQUIRE(got.regions.size() == 4);
-   CHECK(got.regions[0].top == f.row(1).top);
-   CHECK(got.regions[2].bottom == f.row(3).bottom);
-   CHECK(no_gaps({got.regions.begin(), got.regions.begin() + 3}));
-   CHECK(got.regions[3] == f.row(5));
-
-   // A row: one region over the items and the spaces between them.
-   list_fixture h{"abcd", true};
-   h.di->on_draw_selection = [&](context const&, shapes_type const& s)
-   {
-      got = s;
-   };
-   h.s->set_selection({1, 2});
-   h.draw();
-   REQUIRE(got.regions.size() == 1);
-   CHECK(got.regions[0].left == h.row(1).left);
-   CHECK(got.regions[0].right == h.row(2).right);
-
-   // Nothing selected, nothing drawn.
-   got = {};
-   h.s->set_selection({});
-   h.draw();
-   CHECK(got.items.empty());
-}
-
 TEST_CASE("insertion point: no hover for a second after an edit"
  , "[insertion_point]")
 {
@@ -1756,12 +1749,12 @@ TEST_CASE("insertion point: no hover for a second after an edit"
    f.saves();
    auto hover = [&](point p)
    {
-      f.tv.view_.cursor(p, cursor_tracking::hovering);
+      bool const r = crosshair(f.tv.view_, p);
       f.draw();
-      return f.di->hover_pos();
+      return r;
    };
 
-   CHECK(hover(f.gap(3)) == 3);
+   CHECK(hover(f.gap(3)));
    CHECK(headless::cursor() == cursor_type::cross_hair);
 
    // The items move under the cursor: the hover goes, and stays away.
@@ -1769,23 +1762,20 @@ TEST_CASE("insertion point: no hover for a second after an edit"
    payload pl{{"text/plain", std::string{"x"}}};
    CHECK(f.di->insert(f.tv.view_, pl, 0));
    f.draw();
-   CHECK(f.di->hover_pos() == -1);
    CHECK(headless::cursor() == cursor_type::arrow);
-   CHECK(hover(f.gap(3)) == -1);
+   CHECK(!hover(f.gap(3)));
    CHECK(headless::cursor() == cursor_type::arrow);
 
    // A second later, the cursor's next move shows it again.
    std::this_thread::sleep_for(std::chrono::milliseconds(1100));
-   CHECK(hover(f.gap(3)) == 3);
-   CHECK(headless::cursor() == cursor_type::cross_hair);
+   CHECK(hover(f.gap(3)));
 }
 
 TEST_CASE("insertion point: the gap under the cursor, in an empty group"
  , "[insertion_point]")
 {
    list_fixture f{""};
-   f.tv.view_.cursor(center_point(f.inserter()), cursor_tracking::hovering);
-   CHECK(f.di->hover_pos() == 0);
+   CHECK(crosshair(f.tv.view_, center_point(f.inserter())));
 }
 
 TEST_CASE("insertion point: with no callbacks, nothing hovers"
@@ -1794,10 +1784,7 @@ TEST_CASE("insertion point: with no callbacks, nothing hovers"
    list_fixture f{"abcde"};
    f.no_insertion_point();
    for (auto p : {f.gap(2), f.gap(5), point{30, f.row(4).bottom + 8}})
-   {
-      f.tv.view_.cursor(p, cursor_tracking::hovering);
-      CHECK(f.di->hover_pos() == -1);
-   }
+      CHECK(!crosshair(f.tv.view_, p));
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1815,7 +1802,7 @@ namespace
    struct flow_fixture
    {
       explicit flow_fixture(std::string names_)
-       : tv{extent{300, 300}}
+       : tv{extent{300, 300}, 2}
        , names{std::move(names_)}
       {
          headless::open(tv.view_);
@@ -1927,7 +1914,13 @@ namespace
          relayout();
       }
 
-      int caret() const { return di->insertion_point(); }
+      // The insertion point, as drawn while the inserter has the focus.
+      int caret()
+      {
+         tv.view_.layout();
+         tv.draw();
+         return caret_gap(tv, *flow_, items.size());
+      }
 
       void drag(std::size_t from, point to)
       {
@@ -2115,8 +2108,6 @@ TEST_CASE("flow insertion point: clicks, arrows and paste"
 {
    // Rows of three: a b c / d e f / g.
    flow_fixture f{"abcdefg"};
-   std::vector<int> placed;
-   f.di->on_place = [&](int ix) { placed.push_back(ix); };
 
    // On the edge between two items: the gap; the middle of an item: it.
    f.click_at(f.left_of(1));
@@ -2138,31 +2129,29 @@ TEST_CASE("flow insertion point: clicks, arrows and paste"
 
    // Left and right move it through the rows, one flat index at a time.
    f.click_at(f.left_of(2));
+   CHECK(f.caret() == 2);
    CHECK(f.key(key_code::right));
    CHECK(f.caret() == 3);
    CHECK(f.key(key_code::right));
    CHECK(f.caret() == 4);
    CHECK(f.key(key_code::left, mod_shift));
    CHECK(f.selection() == sel{3});
+   CHECK(f.caret() == -1);
    CHECK(f.key(key_code::left, mod_shift));
    CHECK(f.selection() == sel{2, 3});
    CHECK(f.key(key_code::right));
    CHECK(f.caret() == 4);
-   CHECK(placed == std::vector<int>{1, 2, -1, 3, 7, 2, 3, 4, -1, 4});
 
    // The gap under the cursor, as a click finds it, once the second
    // with no hover after the keys has passed.
    std::this_thread::sleep_for(std::chrono::milliseconds(1100));
    // The cursor over a gap is the crosshair; over an item, the arrow.
    f.tv.view_.cursor(f.right_of(1), cursor_tracking::hovering);
-   CHECK(f.di->hover_pos() == 2);
    CHECK(headless::cursor() == cursor_type::cross_hair);
    f.tv.view_.cursor({f.cell(2).right + 5, f.cell(2).top + 5}
     , cursor_tracking::hovering);
-   CHECK(f.di->hover_pos() == 3);
    CHECK(headless::cursor() == cursor_type::cross_hair);
    f.tv.view_.cursor(center_point(f.cell(4)), cursor_tracking::hovering);
-   CHECK(f.di->hover_pos() == -1);
    CHECK(headless::cursor() == cursor_type::arrow);
 
    // A paste at it, across the rows, and undone.
@@ -2206,7 +2195,6 @@ TEST_CASE("flow insertion point: shift click and shift"
    REQUIRE(f.caret() == 1);
    std::this_thread::sleep_for(std::chrono::milliseconds(1100));
    f.tv.view_.cursor(f.right_of(4), cursor_tracking::hovering);
-   CHECK(f.di->hover_pos() == 5);
    CHECK(headless::cursor() == cursor_type::cross_hair);
    headless::cursor_pos(f.tv.view_, f.right_of(4));
    f.tv.view_.key({key_code::left_shift, key_action::press, mod_shift});
@@ -2224,35 +2212,302 @@ TEST_CASE("flow insertion point: shift click and shift"
    CHECK(f.selection() == sel{1, 2, 3, 4, 5});
 }
 
-TEST_CASE("flow selection highlight: a region across rows"
- , "[selection_highlight]")
+////////////////////////////////////////////////////////////////////////////////
+// The selection's look
+////////////////////////////////////////////////////////////////////////////////
+namespace
 {
-   // Rows of three: a b c / d e f / g.
-   flow_fixture f{"abcdefg"};
-   drop_inserter_element::highlight_shapes got;
-   rect box;
-   f.di->on_draw_selection =
-      [&](context const& ctx
-       , drop_inserter_element::highlight_shapes const& s)
-      {
-         got = s;
-         box = ctx.bounds;
-      };
+   enum class arrangement { list, row, flow };
 
-   // b to e: the first row's part to the right edge, the second's from
-   // the left edge, with no space between them.
-   f.s->set_selection({1, 2, 3, 4});
-   f.relayout();
-   REQUIRE(got.regions.size() == 2);
-   auto const& r0 = got.regions[0];
-   auto const& r1 = got.regions[1];
-   CHECK(r0.left == f.cell(1).left);
-   CHECK(r0.right == box.right);
-   CHECK(r1.left == box.left);
-   CHECK(r1.right == f.cell(4).right);
-   CHECK(r0.top == f.cell(1).top);
-   CHECK(r1.bottom == f.cell(4).bottom);
-   CHECK(r0.bottom == r1.top);
+   // `n` items, 40 by `h`, each a cell inset 4 on every side: the
+   // selection shows in the space around the cells. In a list, a row, or
+   // a flow of three to a row. `look`, the highlighter, if any, goes to
+   // the maker as given.
+   using style_type = drop_inserter_element::hilite_style;
+   auto constexpr own_color = rgba(0, 255, 0, 255);
+
+   // An item's own highlight, as an application draws it with the
+   // inserter's none: its whole cell, when its draggable is selected.
+   struct own_highlight : element
+   {
+      void draw(context const& ctx) override
+      {
+         auto* d = find_parent<draggable_element*>(ctx);
+         if (d && d->is_selected())
+         {
+            ctx.canvas.fill_style(own_color);
+            ctx.canvas.fill_rect(ctx.bounds);
+         }
+      }
+   };
+
+   struct look_fixture
+   {
+      look_fixture(
+         arrangement a, std::size_t n, float scale = 1, float h = cell_h
+       , style_type style = style_type::region, bool own = false)
+       : tv{extent{300, 300}, scale}
+      {
+         headless::open(tv.view_);
+         auto make = [h, own](std::size_t) -> element_ptr
+         {
+            auto cell = margin({4, 4, 4, 4}
+             , fixed_size({cell_w - 8, h - 8}, box(cell_color)));
+            if (own)
+               return share(draggable(layer(cell, own_highlight{})));
+            return share(draggable(cell));
+         };
+         element_ptr items;
+         if (a == arrangement::list)
+         {
+            items = share(vlist(basic_vcell_composer(n, make), false));
+         }
+         else if (a == arrangement::row)
+         {
+            items = share(hlist(basic_hcell_composer(n, make), false));
+         }
+         else
+         {
+            for (std::size_t i = 0; i != n; ++i)
+               cells.push_back(make(i));
+            items = share(flow(cells));
+         }
+         di = share(drop_inserter(
+            margin({10, 10, 15, 10}, hold(items)), {"text/plain"}));
+         di->hilite = style;
+         tv.view_.content(
+            align_left_top(hsize(150, hold(di))), box(bkd_color));
+         s = find_subject<selection_list_element*>(di.get());
+         c = find_subject<composite_base*>(s);
+         REQUIRE(s);
+         REQUIRE(c);
+         select({});
+      }
+
+      // As a flow needs it: laid out, then again once it has flowed.
+      void draw()
+      {
+         tv.view_.layout();
+         tv.draw();
+         wait(tv.view_);
+         tv.view_.layout();
+         tv.draw();
+      }
+
+      void select(sel const& ix)
+      {
+         s->set_selection(ix);
+         draw();
+      }
+
+      rect item(std::size_t i)
+      {
+         rect r;
+         tv.view_.in_context_do(*c, [&](context const& ctx)
+         {
+            r = c->item_bounds(ctx, i);
+         });
+         return r;
+      }
+
+      rect items_box()
+      {
+         rect r;
+         tv.view_.in_context_do(*c, [&](context const& ctx)
+         {
+            r = ctx.bounds;
+         });
+         return r;
+      }
+
+      // The pixel at `p`, in the view's coordinates.
+      std::array<int, 4> at(point p)
+      {
+         auto const sc = tv.img.scale();
+         return pixel(
+            tv, int(std::floor(p.x * sc)), int(std::floor(p.y * sc)));
+      }
+
+      test_view                        tv;
+      flow_composite                   cells;
+      std::shared_ptr<drop_inserter_element> di;
+      selection_list_element*          s = nullptr;
+      composite_base*                  c = nullptr;
+   };
+
+   // `fg` over the opaque `bg`, as a pixel's B, G, R.
+   std::array<int, 3> over(color fg, color bg)
+   {
+      auto mix = [&](float f, float b)
+      {
+         return int(std::lround((f * fg.alpha + b * (1 - fg.alpha)) * 255));
+      };
+      return {
+         mix(fg.blue, bg.blue), mix(fg.green, bg.green), mix(fg.red, bg.red)
+      };
+   }
+
+   // The pixel is `want`, give or take 2 in each of B, G and R.
+   bool is(std::array<int, 4> const& px, std::array<int, 3> const& want)
+   {
+      for (int i = 0; i != 3; ++i)
+      {
+         if (std::abs(px[i] - want[i]) > 2)
+            return false;
+      }
+      return true;
+   }
+
+   std::array<int, 3> fill_color()
+   {
+      return over(get_theme().indicator_color.opacity(0.6), bkd_color);
+   }
+
+   std::array<int, 3> bkd()
+   {
+      return over(bkd_color, bkd_color);
+   }
+
+   point mid_x(rect r, float y) { return {(r.left + r.right) / 2, y}; }
+   point mid_y(rect r, float x) { return {x, (r.top + r.bottom) / 2}; }
+}
+
+TEST_CASE("selection look: the fill, by default", "[selection_look]")
+{
+   auto const fill = fill_color();
+   SECTION("a list")
+   {
+      look_fixture f{arrangement::list, 5};
+      f.select({1, 2, 3});
+
+      // Around the cells of the run, and between them.
+      CHECK(is(f.at(mid_x(f.item(1), f.item(1).top + 2)), fill));
+      CHECK(is(f.at(mid_x(f.item(1), f.item(1).bottom - 2)), fill));
+      CHECK(is(f.at(mid_x(f.item(2), f.item(2).top + 2)), fill));
+      CHECK(is(f.at(mid_y(f.item(2), f.item(2).left + 2)), fill));
+      CHECK(is(f.at(mid_y(f.item(3), f.item(3).right - 2)), fill));
+
+      // Not around the others, nor past the items.
+      CHECK(is(f.at(mid_x(f.item(0), f.item(0).bottom - 2)), bkd()));
+      CHECK(is(f.at(mid_x(f.item(4), f.item(4).top + 2)), bkd()));
+      CHECK(is(f.at(mid_y(f.item(2), f.items_box().right + 4)), bkd()));
+
+      // Nothing selected: nowhere.
+      f.select({});
+      CHECK(is(f.at(mid_x(f.item(1), f.item(1).bottom - 2)), bkd()));
+   }
+   SECTION("a row")
+   {
+      look_fixture f{arrangement::row, 4};
+      f.select({1, 2});
+      auto const y = (f.item(1).top + f.item(1).bottom) / 2;
+      CHECK(is(f.at({f.item(1).left + 2, y}), fill));
+      CHECK(is(f.at({f.item(1).right - 2, y}), fill));
+      CHECK(is(f.at({f.item(2).left + 2, y}), fill));
+      CHECK(is(f.at(mid_x(f.item(2), f.item(2).top + 2)), fill));
+      CHECK(is(f.at({f.item(0).right - 2, y}), bkd()));
+      CHECK(is(f.at({f.item(3).left + 2, y}), bkd()));
+   }
+   SECTION("a flow, across rows")
+   {
+      // Rows of three: a b c / d e f / g. b to e: the first row's part
+      // to the right edge, the second's from the left edge.
+      look_fixture f{arrangement::flow, 7};
+      f.select({1, 2, 3, 4});
+      REQUIRE(f.item(3).top == f.item(0).bottom);
+      auto const box = f.items_box();
+      REQUIRE(box.right > f.item(2).right + 4);
+
+      // Between the rows, and between the items.
+      CHECK(is(f.at(mid_x(f.item(1), f.item(1).bottom - 2)), fill));
+      CHECK(is(f.at(mid_x(f.item(4), f.item(4).top + 2)), fill));
+      CHECK(is(f.at({f.item(1).right - 2, f.item(1).top + 10}), fill));
+      CHECK(is(f.at({f.item(3).right - 2, f.item(3).top + 10}), fill));
+
+      // Past the end of the first row, to the right edge.
+      CHECK(is(f.at(mid_y(f.item(2), box.right - 2)), fill));
+
+      // Not around a or f, nor past the end of the second row.
+      CHECK(is(f.at({f.item(0).right - 2, f.item(0).top + 10}), bkd()));
+      CHECK(is(f.at({f.item(5).left + 2, f.item(5).top + 10}), bkd()));
+      CHECK(is(f.at(mid_x(f.item(5), f.item(5).top + 2)), bkd()));
+      CHECK(is(f.at(mid_y(f.item(5), box.right - 2)), bkd()));
+      CHECK(is(f.at(mid_x(f.item(6), f.item(6).top + 2)), bkd()));
+   }
+}
+
+TEST_CASE("selection look: none, and the items draw their own"
+ , "[selection_look]")
+{
+   look_fixture f{arrangement::flow, 7, 1, cell_h, style_type::none, true};
+   f.select({1, 2, 3, 4});
+   auto const y = (f.item(1).top + f.item(1).bottom) / 2;
+
+   // Each selected item's own, in its margin; the items not selected,
+   // and past the end of the first row, which would be the region's,
+   // nothing.
+   CHECK(is(f.at({f.item(1).left + 1, y}), over(own_color, own_color)));
+   CHECK(is(f.at({f.item(4).right - 1, f.item(4).top + 10})
+    , over(own_color, own_color)));
+   CHECK(is(f.at({f.item(0).left + 1, y}), bkd()));
+   CHECK(is(f.at(mid_y(f.item(2), f.items_box().right - 2)), bkd()));
+}
+
+TEST_CASE("selection look: a frame around each item"
+ , "[selection_look]")
+{
+   look_fixture f{arrangement::flow, 7, 1, cell_h, style_type::box};
+   f.select({1, 2, 3, 4});
+   auto const ind = get_theme().indicator_color;
+   auto const y = (f.item(1).top + f.item(1).bottom) / 2;
+
+   // The frame, centred 3 outside the item, its outer half over nothing
+   // else, and the light fill inside it, in the margin around the item's
+   // box.
+   CHECK(is(f.at({f.item(1).left - 4, y}), over(ind, bkd_color)));
+   CHECK(is(f.at({f.item(1).left + 1, y})
+    , over(ind.opacity(0.2), bkd_color)));
+
+   // Nothing around the items not selected.
+   CHECK(is(f.at({f.item(0).left + 1, y}), bkd()));
+   CHECK(is(f.at(mid_y(f.item(5), f.item(5).right - 1)), bkd()));
+}
+
+TEST_CASE("selection look: none draws nothing"
+ , "[selection_look]")
+{
+   look_fixture f{arrangement::flow, 7, 1, cell_h, style_type::none};
+   f.select({1, 2, 3, 4});
+   CHECK(is(f.at(mid_x(f.item(1), f.item(1).bottom - 2)), bkd()));
+   CHECK(is(f.at(mid_y(f.item(2), f.items_box().right - 2)), bkd()));
+}
+
+TEST_CASE("selection look: no seam where the regions meet"
+ , "[selection_look]")
+{
+   // Items 20.25 high: the rows meet off the device pixels, at 1 and 2
+   // pixels to a point alike. The rows either side of where they meet,
+   // and the row it falls in, are the one fill.
+   auto const fill = fill_color();
+   for (float scale : {1.0f, 2.0f})
+   {
+      for (auto a : {arrangement::list, arrangement::flow})
+      {
+         look_fixture f{a, 7, scale, cell_h + 0.25f};
+         f.select({0, 1, 2, 3, 4});
+         std::size_t const next = a == arrangement::list ? 1 : 3;
+         auto const joint = f.item(next).top;
+         REQUIRE(joint == f.item(0).bottom);
+         REQUIRE(joint * scale != std::floor(joint * scale));
+         int const x = int((f.item(0).left + f.item(0).right) / 2 * scale);
+         int const y = int(std::floor(joint * scale));
+         for (int dy = -1; dy <= 1; ++dy)
+         {
+            INFO("scale " << scale << ", row " << y + dy);
+            CHECK(is(pixel(f.tv, x, y + dy), fill));
+         }
+      }
+   }
 }
 
 #endif // headless

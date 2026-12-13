@@ -9,6 +9,7 @@
 #include <elements/support/context.hpp>
 #include <elements/support/trace.hpp>
 #include <elements/view.hpp>
+#include <algorithm>
 #include <sstream>
 #include <string>
 #include <tuple>
@@ -849,6 +850,50 @@ namespace cycfi::elements
          }
       }
       std::tie(result.from, result.to) = line(bounds, pos);
+      return result;
+   }
+
+   composite_base::insertion
+   composite_base::insertion_of(context const& ctx, std::size_t index) const
+   {
+      return insertion_of_along(ctx, index, false);
+   }
+
+   // The line insertion_along draws for the gap: at the start of item
+   // `index`, across it; past the end, at the end of the last item.
+   composite_base::insertion
+   composite_base::insertion_of_along(
+      context const& ctx, std::size_t index, bool horizontal
+   ) const
+   {
+      insertion result;
+      auto const n = size();
+      rect bounds = ctx.bounds;
+      float pos = horizontal? bounds.left : bounds.top;
+      if (n)
+      {
+         result.index = std::min(index, n);
+         if (result.index < n)
+         {
+            bounds = bounds_of(ctx, result.index);
+            pos = horizontal? bounds.left : bounds.top;
+         }
+         else
+         {
+            bounds = bounds_of(ctx, n-1);
+            pos = horizontal? bounds.right : bounds.bottom;
+         }
+      }
+      if (horizontal)
+      {
+         result.from = {pos, bounds.top};
+         result.to = {pos, bounds.bottom};
+      }
+      else
+      {
+         result.from = {bounds.left, pos};
+         result.to = {bounds.right, pos};
+      }
       return result;
    }
 

@@ -111,6 +111,12 @@ namespace cycfi::elements
       };
 
       virtual insertion       insertion_at(context const& ctx, point p) const;
+
+      // The reverse: the line of the gap before item `index`, or after
+      // the last item for the end, to draw a stored insertion point.
+      virtual insertion       insertion_of(
+                                 context const& ctx, std::size_t index
+                              ) const;
       virtual rect            bounds_of(context const& ctx, std::size_t index) const = 0;
 
       // The items that selection and insertion indices refer to, and the
@@ -142,6 +148,10 @@ namespace cycfi::elements
       // Insertion for items in a row (`horizontal`) or a column.
       insertion               insertion_along(
                                  context const& ctx, point p
+                               , bool horizontal
+                              ) const;
+      insertion               insertion_of_along(
+                                 context const& ctx, std::size_t index
                                , bool horizontal
                               ) const;
 

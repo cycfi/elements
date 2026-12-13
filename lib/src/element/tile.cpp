@@ -219,6 +219,12 @@ namespace cycfi::elements
       return insertion_along(ctx, p, true);
    }
 
+   composite_base::insertion
+   htile_element::insertion_of(context const& ctx, std::size_t index) const
+   {
+      return insertion_of_along(ctx, index, true);
+   }
+
    std::string vtile_element::class_name() const
    {
       return "vtile";

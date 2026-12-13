@@ -79,6 +79,9 @@ namespace cycfi::elements
          insertion            insertion_at(
                                  context const& ctx, point p
                               ) const override;
+         insertion            insertion_of(
+                                 context const& ctx, std::size_t index
+                              ) const override;
 
          justify              how = justify::left;
          bool                 last = false;
@@ -158,6 +161,17 @@ namespace cycfi::elements
             ++index;
          }
 
+         return insertion_of(ctx, index);
+      }
+
+      // Before the first item, after the last, or in the middle of the
+      // gap between two.
+      flow_row::insertion
+      flow_row::insertion_of(context const& ctx, std::size_t index) const
+      {
+         auto const& b = ctx.bounds;
+         auto const n = _span.size();
+         index = std::min(index, n);
          float x = b.left;
          if (n && index == 0)
             x += _span[0].first;
@@ -270,6 +284,36 @@ namespace cycfi::elements
       p.y = std::clamp(p.y, bounds.top, bounds.bottom);
       context rctx{ctx, &row, bounds};
       auto ins = c->insertion_at(rctx, p);
+      ins.index += _first[r];
+      return ins;
+   }
+
+   // The row that holds item `index`, and the gap in it: the start of a
+   // row for its first item, as a caret at the start of a line. The end
+   // is after the last row's last item.
+   flow_element::insertion
+   flow_element::insertion_of(context const& ctx, std::size_t index) const
+   {
+      auto n = size();
+      if (n == 0 || _first.size() != n+1)
+      {
+         auto const& b = ctx.bounds;
+         return {0, {b.left, b.top}, {b.left, b.bottom}};
+      }
+
+      index = std::min(index, _first.back());
+      auto r = row_of(index);
+      auto bounds = bounds_of(ctx, r);
+      auto& row = at(r);
+      auto c = dynamic_cast<composite_base const*>(&row);
+      if (!c)
+      {
+         point top{bounds.left, bounds.top};
+         return {_first[r], top, {bounds.left, bounds.bottom}};
+      }
+
+      context rctx{ctx, &row, bounds};
+      auto ins = c->insertion_of(rctx, index - _first[r]);
       ins.index += _first[r];
       return ins;
    }

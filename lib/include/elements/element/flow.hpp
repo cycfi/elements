@@ -100,6 +100,9 @@ namespace cycfi::elements
       insertion               insertion_at(
                                  context const& ctx, point p
                               ) const override;
+      insertion               insertion_of(
+                                 context const& ctx, std::size_t index
+                              ) const override;
 
    private:
 

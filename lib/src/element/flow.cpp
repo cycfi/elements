@@ -7,6 +7,8 @@
 #include <elements/support/context.hpp>
 #include <elements/view.hpp>
 #include <algorithm>
+#include <utility>
+#include <vector>
 
 namespace cycfi::elements
 {
@@ -61,6 +63,117 @@ namespace cycfi::elements
       }
    }
 
+   namespace
+   {
+      // A row of a flow: its items at their natural widths, placed as
+      // `how` says.
+      class flow_row : public htile_element
+      {
+      public:
+
+         void                 layout(context const& ctx) override;
+         void                 draw(context const& ctx) override;
+         rect                 bounds_of(
+                                 context const& ctx, std::size_t index
+                              ) const override;
+         insertion            insertion_at(
+                                 context const& ctx, point p
+                              ) const override;
+
+         justify              how = justify::left;
+         bool                 last = false;
+
+      private:
+
+         // Each item's left and right edges, from the row's left.
+         std::vector<std::pair<float, float>> _span;
+      };
+
+      void flow_row::layout(context const& ctx)
+      {
+         _span.clear();
+
+         auto const n = size();
+         std::vector<float> width(n);
+         float total = 0;
+         for (std::size_t i = 0; i != n; ++i)
+         {
+            width[i] = at(i).limits(ctx).min.x;
+            total += width[i];
+         }
+
+         float const spare = std::max(0.0f, ctx.bounds.width() - total);
+         auto mode = how;
+         if (mode == justify::full && last)
+            mode = justify::left;
+
+         float x = 0;
+         float gap = 0;
+         switch (mode)
+         {
+            case justify::right:  x = spare; break;
+            case justify::center: x = spare / 2; break;
+            case justify::full:   gap = n > 1? spare / (n-1) : 0; break;
+            case justify::left:   break;
+         }
+
+         for (std::size_t i = 0; i != n; ++i)
+         {
+            _span.push_back({x, x + width[i]});
+            x += width[i] + gap;
+         }
+         for (std::size_t i = 0; i != n; ++i)
+            at(i).layout(context{ctx, &at(i), bounds_of(ctx, i)});
+      }
+
+      // Not htile's draw, which would lay out its own tiles.
+      void flow_row::draw(context const& ctx)
+      {
+         composite_base::draw(ctx);
+      }
+
+      rect flow_row::bounds_of(context const& ctx, std::size_t index) const
+      {
+         if (index >= _span.size())
+            return {};
+         auto const& b = ctx.bounds;
+         auto [l, r] = _span[index];
+         return {b.left + l, b.top, b.left + r, b.bottom};
+      }
+
+      // Before the first item whose middle is past `p`; the line in the
+      // middle of the gap there. Space before or after the items, or
+      // between them, belongs to the nearest gap.
+      flow_row::insertion
+      flow_row::insertion_at(context const& ctx, point p) const
+      {
+         auto const& b = ctx.bounds;
+         auto const n = _span.size();
+         std::size_t index = 0;
+         while (index != n)
+         {
+            auto [l, r] = _span[index];
+            if (p.x < b.left + (l + r) / 2)
+               break;
+            ++index;
+         }
+
+         float x = b.left;
+         if (n && index == 0)
+            x += _span[0].first;
+         else if (index == n && n)
+            x += _span[n-1].second;
+         else if (n)
+            x += (_span[index-1].second + _span[index].first) / 2;
+         return {index, {x, b.top}, {x, b.bottom}};
+      }
+   }
+
+   void flow_element::justification(justify j)
+   {
+      _justify = j;
+   }
+
    void flow_element::layout(context const& ctx)
    {
       bool const reflow = stale();
@@ -76,6 +189,16 @@ namespace cycfi::elements
          std::vector<element_ptr>& self = *this;
          self = std::move(rows);
          _first = std::move(first);
+      }
+
+      // The rows' justification, the last row's apart.
+      for (std::size_t r = 0, n = base_type::size(); r != n; ++r)
+      {
+         if (auto row = dynamic_cast<flow_row*>(&at(r)))
+         {
+            row->how = _justify;
+            row->last = r+1 == n;
+         }
       }
 
       if (reflow)
@@ -187,8 +310,7 @@ namespace cycfi::elements
 
    element_ptr flowable_container::make_row(size_t first, size_t last)
    {
-      using htile = range_composite<htile_element>;
-      return std::make_shared<htile>(*this, first, last);
+      return std::make_shared<range_composite<flow_row>>(*this, first, last);
    }
 
    std::string flow_element::class_name() const

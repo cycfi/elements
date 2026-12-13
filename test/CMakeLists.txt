@@ -50,6 +50,7 @@ set(elements_test_sources
    lib/drag_and_drop_test.cpp
    lib/insertion_test.cpp
    lib/flow_drag_and_drop_test.cpp
+   lib/flow_justify_test.cpp
 
    # The documentation's page tests, one per page, by section
    pages/aspects_test.cpp

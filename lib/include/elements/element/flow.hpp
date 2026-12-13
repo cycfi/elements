@@ -13,6 +13,11 @@
 
 namespace cycfi::elements
 {
+   // Where items sit in a row with space to spare. `full` spreads the
+   // spare space between them, except in the last row, which is `left`,
+   // as the last line of a justified paragraph.
+   enum class justify { left, right, center, full };
+
    /**
     * \class flowable_container
     *
@@ -65,8 +70,12 @@ namespace cycfi::elements
 
       using base_type = vector_composite<vtile_element>;
 
-                              flow_element(flowable_container& flowable_)
+                              flow_element(
+                                 flowable_container& flowable_
+                               , justify justify_ = justify::left
+                              )
                                : _flowable(flowable_)
+                               , _justify(justify_)
                               {}
 
       view_limits             limits(basic_context const& ctx) const override;
@@ -76,6 +85,11 @@ namespace cycfi::elements
       // The rows; none while the container's size differs from the size
       // the rows were built from.
       std::size_t             size() const override;
+
+      // Where the items sit in each row. They keep their natural widths,
+      // whether or not they could stretch.
+      justify                 justification() const { return _justify; }
+      void                    justification(justify j);
 
       // Selection and insertion are in the container's indices. A point
       // finds its row, then its place in the row, as a caret in text.
@@ -98,6 +112,7 @@ namespace cycfi::elements
 
       flowable_container&     _flowable;
       std::size_t             _flowable_size = 0;
+      justify                 _justify;
 
       // The first item of each row, then the number of items.
       indices_type            _first;
@@ -115,9 +130,12 @@ namespace cycfi::elements
     *    A `flow_element` instance configured with the given
     *    `flowable_container`.
     */
-   inline auto flow(flowable_container& flowable_)
+   inline auto flow(
+      flowable_container& flowable_
+    , justify justify_ = justify::left
+   )
    {
-      return flow_element{flowable_};
+      return flow_element{flowable_, justify_};
    }
 
    //--------------------------------------------------------------------------

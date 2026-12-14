@@ -1,7 +1,7 @@
 name: elements
 title: Elements Library
 version: v1.1
-prerelease: -beta.1
+prerelease: -beta.2
 start_page: index.adoc
 asciidoc:
   attributes:

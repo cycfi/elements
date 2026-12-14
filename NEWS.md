@@ -3,7 +3,7 @@
 High-level, user-facing changes only. For the day-to-day detail, see
 `docs/dev_log.md`.
 
-## v1.1.0 (beta 1, on `develop`)
+## v1.1.0 (beta 2, on `develop`)
 
 Built on Artist 1.1.0, whose shadows under rects, rounded rects and circles
 are computed from the shape instead of blurred from its pixels: 5 to 80 times

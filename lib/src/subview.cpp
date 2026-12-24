@@ -80,6 +80,7 @@ namespace cycfi::elements
 // The hosts that have no subviews yet: a subview there has no native view,
 // and attaching it does nothing.
 #if !defined(ELEMENTS_HOST_UI_LIBRARY_COCOA) \
+   && !defined(ELEMENTS_HOST_UI_LIBRARY_WIN32) \
    && !defined(ELEMENTS_HOST_UI_LIBRARY_HEADLESS)
 namespace cycfi::elements::detail
 {

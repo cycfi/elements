@@ -7,14 +7,16 @@
    last attached in front; it hides, moves and detaches; the view's
    pointer events are kept off it; and it detaches when either it or the
    view goes. On macOS the test reads the NSViews back from AppKit and
-   sends the view real mouse events; on the headless host it reads the
-   view's own record.
+   sends the view real mouse events; on Windows it reads the child
+   windows; on the headless host it reads the view's own record.
 =============================================================================*/
 #include "test_support.hpp"
 #include <elements/subview.hpp>
 
 #if defined(ELEMENTS_HOST_UI_LIBRARY_COCOA)
 # include <AppKit/AppKit.h>   // built as Objective-C++ on macOS
+#elif defined(ELEMENTS_HOST_UI_LIBRARY_WIN32)
+# include <algorithm>
 #endif
 
 using namespace cycfi::elements;
@@ -40,6 +42,26 @@ namespace
          });
       }
       return frames;
+#elif defined(ELEMENTS_HOST_UI_LIBRARY_WIN32)
+      // Windows lists a window's children front to back, in pixels.
+      std::vector<rect> frames;
+      HWND parent = v.host();
+      float const scale = GetDpiForWindow(parent) / 96.0f;
+      for (HWND sv = GetWindow(parent, GW_CHILD); sv
+         ; sv = GetWindow(sv, GW_HWNDNEXT))
+      {
+         if (!IsWindowVisible(sv))
+            continue;
+         RECT r;
+         GetWindowRect(sv, &r);
+         MapWindowPoints(nullptr, parent, reinterpret_cast<POINT*>(&r), 2);
+         frames.push_back({
+            r.left / scale, r.top / scale
+          , r.right / scale, r.bottom / scale
+         });
+      }
+      std::reverse(frames.begin(), frames.end());
+      return frames;
 #elif defined(ELEMENTS_HOST_UI_LIBRARY_HEADLESS)
       return headless::subviews(v);
 #else
@@ -50,6 +72,7 @@ namespace
    bool has_subviews()
    {
 #if defined(ELEMENTS_HOST_UI_LIBRARY_COCOA) \
+   || defined(ELEMENTS_HOST_UI_LIBRARY_WIN32) \
    || defined(ELEMENTS_HOST_UI_LIBRARY_HEADLESS)
       return true;
 #else
@@ -79,6 +102,8 @@ TEST_CASE("A subview attaches to a view at its bounds, the last in front")
 #if defined(ELEMENTS_HOST_UI_LIBRARY_COCOA)
    CHECK([(__bridge NSView*) a.host() superview]
       == (__bridge NSView*) tv.view_.host());
+#elif defined(ELEMENTS_HOST_UI_LIBRARY_WIN32)
+   CHECK(GetParent(a.host()) == tv.view_.host());
 #endif
 
    b.attach(tv.view_);
@@ -148,6 +173,9 @@ TEST_CASE("A subview detaches when either it or its view goes")
    CHECK(outlives.parent() == nullptr);
 #if defined(ELEMENTS_HOST_UI_LIBRARY_COCOA)
    CHECK([(__bridge NSView*) outlives.host() superview] == nil);
+#elif defined(ELEMENTS_HOST_UI_LIBRARY_WIN32)
+   CHECK(IsWindow(outlives.host()));
+   CHECK(GetParent(outlives.host()) == nullptr);
 #endif
 
    test_view tv;

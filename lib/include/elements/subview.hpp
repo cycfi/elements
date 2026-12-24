@@ -11,11 +11,12 @@
 namespace cycfi::elements
 {
    ////////////////////////////////////////////////////////////////////////////
-   // subview: a native child view (an NSView on macOS) that attaches to a
-   // view, such as a plugin's editor. It is not an element: the operating
-   // system draws it and gives it its events and focus, above everything
-   // the view's elements draw. Its bounds are in the view's coordinates,
-   // set by the client; the view's scale does not apply.
+   // subview: a native child view (an NSView on macOS, a child window on
+   // Windows) that attaches to a view, such as a plugin's editor. It is not
+   // an element: the operating system draws it and gives it its events and
+   // focus, above everything the view's elements draw. Its bounds are in
+   // the view's coordinates, set by the client; the view's scale does not
+   // apply.
    //
    // host() is the native view, there from construction, for the client
    // to put its own native content in. A subview attached last is in

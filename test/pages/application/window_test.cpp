@@ -132,6 +132,21 @@ TEST_CASE("window page: a window is gone once destroyed", "[window_page]")
    }
    CHECK(!IsWindow(hwnd));
 }
+
+TEST_CASE("window page: a titled window stays on its screen", "[window_page]")
+{
+   window win{"", window::standard, rect{20, 20, 340, 260}};
+   win.size({20000, 20000});
+   RECT frame;
+   GetWindowRect(win.host(), &frame);
+   MONITORINFO mi{sizeof(mi)};
+   GetMonitorInfoW(
+      MonitorFromWindow(win.host(), MONITOR_DEFAULTTONEAREST), &mi);
+   CHECK(frame.left >= mi.rcWork.left);
+   CHECK(frame.top >= mi.rcWork.top);
+   CHECK(frame.right <= mi.rcWork.right);
+   CHECK(frame.bottom <= mi.rcWork.bottom);
+}
 #endif
 
 TEST_CASE("window page: example", "[window_page]")

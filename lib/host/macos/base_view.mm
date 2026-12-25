@@ -5,6 +5,7 @@
 =============================================================================*/
 #include <elements/base_view.hpp>
 #include <elements/subview.hpp>
+#include <elements/view.hpp>
 #include <elements/support/error_handler.hpp>
 #include <artist/resources.hpp>
 #include <artist/font.hpp>
@@ -1144,6 +1145,18 @@ namespace
 - (void) selectAll : (id) sender
 {
    [self edit_key : ph::key_code::a mods : ph::mod_super | ph::mod_action];
+}
+
+// Undo and Redo are enabled only when the view has a change to undo or
+// redo; the other Edit items always are.
+- (BOOL) validateMenuItem : (NSMenuItem*) menu_item
+{
+   auto* v = dynamic_cast<ph::view*>(_view);
+   if ([menu_item action] == @selector(undo:))
+      return v && v->has_undo();
+   if ([menu_item action] == @selector(redo:))
+      return v && v->has_redo();
+   return YES;
 }
 
 - (void) flagsChanged : (NSEvent*) event

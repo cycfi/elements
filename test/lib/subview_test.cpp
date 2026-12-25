@@ -12,6 +12,7 @@
 =============================================================================*/
 #include "test_support.hpp"
 #include <elements/subview.hpp>
+#include <cmath>
 
 #if defined(ELEMENTS_HOST_UI_LIBRARY_COCOA)
 # include <AppKit/AppKit.h>   // built as Objective-C++ on macOS
@@ -69,6 +70,30 @@ namespace
 #endif
    }
 
+   // Whether the subviews shown are at the bounds given. Windows places
+   // a child window in whole pixels, so at a scale such as 1.25 a bound
+   // may be off by less than one.
+   bool at(std::vector<rect> const& shown_, std::vector<rect> const& bounds)
+   {
+#if defined(ELEMENTS_HOST_UI_LIBRARY_WIN32)
+      float const within = 1.0f;
+#else
+      float const within = 0.0f;
+#endif
+      auto same = [=](float a, float b) { return std::abs(a - b) <= within; };
+      if (shown_.size() != bounds.size())
+         return false;
+      for (std::size_t i = 0; i != bounds.size(); ++i)
+      {
+         auto const& a = shown_[i];
+         auto const& b = bounds[i];
+         if (!same(a.left, b.left) || !same(a.top, b.top)
+            || !same(a.right, b.right) || !same(a.bottom, b.bottom))
+            return false;
+      }
+      return true;
+   }
+
    bool has_subviews()
    {
 #if defined(ELEMENTS_HOST_UI_LIBRARY_COCOA) \
@@ -98,7 +123,7 @@ TEST_CASE("A subview attaches to a view at its bounds, the last in front")
 
    a.attach(tv.view_);
    CHECK(a.parent() == &tv.view_);
-   CHECK(shown(tv.view_) == std::vector<rect>{at_a});
+   CHECK(at(shown(tv.view_), {at_a}));
 #if defined(ELEMENTS_HOST_UI_LIBRARY_COCOA)
    CHECK([(__bridge NSView*) a.host() superview]
       == (__bridge NSView*) tv.view_.host());
@@ -107,16 +132,16 @@ TEST_CASE("A subview attaches to a view at its bounds, the last in front")
 #endif
 
    b.attach(tv.view_);
-   CHECK(shown(tv.view_) == std::vector<rect>{at_a, at_b});
+   CHECK(at(shown(tv.view_), {at_a, at_b}));
 
    // Attached again, it comes to the front.
    a.attach(tv.view_);
-   CHECK(shown(tv.view_) == std::vector<rect>{at_b, at_a});
+   CHECK(at(shown(tv.view_), {at_b, at_a}));
 
    rect const moved{0, 0, 40, 30};
    a.bounds(moved);
    CHECK(a.bounds() == moved);
-   CHECK(shown(tv.view_) == std::vector<rect>{at_b, moved});
+   CHECK(at(shown(tv.view_), {at_b, moved}));
 }
 
 TEST_CASE("A subview hides, and detaches")
@@ -132,7 +157,7 @@ TEST_CASE("A subview hides, and detaches")
    CHECK(!a.is_visible());
    CHECK(shown(tv.view_).empty());
    a.show(true);
-   CHECK(shown(tv.view_) == std::vector<rect>{at_a});
+   CHECK(at(shown(tv.view_), {at_a}));
 
    a.detach();
    CHECK(a.parent() == nullptr);

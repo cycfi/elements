@@ -28,6 +28,7 @@
 =============================================================================*/
 #include <elements/base_view.hpp>
 #include <elements/subview.hpp>
+#include <elements/view.hpp>
 #include <elements/support/error_handler.hpp>
 #include <artist/canvas.hpp>
 #include <artist/resources.hpp>
@@ -945,6 +946,37 @@ namespace cycfi::elements
 
          HINSTANCE module = this_module();
       };
+   }
+
+   namespace detail
+   {
+      bool is_view(HWND hwnd)
+      {
+         return hwnd && GetWindowLongPtrW(hwnd, GWLP_WNDPROC)
+            == reinterpret_cast<LONG_PTR>(&WndProc);
+      }
+
+      view* as_view(HWND hwnd)
+      {
+         if (!is_view(hwnd))
+            return nullptr;
+         auto* info = get_view_info(hwnd);
+         return info? dynamic_cast<view*>(info->_vptr) : nullptr;
+      }
+
+      // A press with no release, as the menu sends no key up: the key is
+      // marked up so the next press is not taken for a repeat.
+      void view_key(HWND hwnd, key_code key, int mods)
+      {
+         if (!is_view(hwnd))
+            return;
+         if (auto* info = get_view_info(hwnd); info && info->_vptr)
+         {
+            handle_key(*info->_vptr, info->_keys
+             , {key, key_action::press, mods});
+            info->_keys[key] = key_action::release;
+         }
+      }
    }
 
    namespace

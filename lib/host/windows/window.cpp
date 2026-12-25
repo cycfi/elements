@@ -175,6 +175,16 @@ namespace cycfi::elements
             case WM_SIZE:
                return on_size(hwnd);
 
+            // A menu's item or a shortcut, not a control's notice.
+            case WM_COMMAND:
+               if (lparam == 0 && detail::menu_command(hwnd, LOWORD(wparam)))
+                  return 0;
+               return DefWindowProcW(hwnd, message, wparam, lparam);
+
+            case WM_INITMENUPOPUP:
+               detail::update_menu(hwnd, reinterpret_cast<HMENU>(wparam));
+               return 0;
+
             case WM_SIZING:
                if (info)
                {
@@ -261,6 +271,7 @@ namespace cycfi::elements
             disable_minimize(_window);
          if (!(style_ & resizable))
             disable_resize(_window);
+         detail::show_menubar(_window);
       }
 
       // Sets the app icon for the window to show on the titlebar.
@@ -277,6 +288,7 @@ namespace cycfi::elements
 
    window::~window()
    {
+      detail::hide_menubar(_window);
       delete get_window_info(_window);
       DeleteObject(_window);
    }

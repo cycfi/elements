@@ -10,18 +10,54 @@
 # include <AppKit/AppKit.h>   // built as Objective-C++ on macOS
 #elif defined(ELEMENTS_HOST_UI_LIBRARY_HEADLESS)
 # include <elements/headless.hpp>
+#elif defined(ELEMENTS_HOST_UI_LIBRARY_WIN32)
+# include <elements/window.hpp>
+# include <string>
 #endif
 
 using namespace cycfi::elements;
 
 // The app's menu bar, the operating system's own. Every host keeps the
-// menus given. On macOS the test reads the bar back from AppKit, and on
-// the headless host it chooses items by their titles; both work the bar
-// as a click would: an item runs its function, and enabled and checked
-// are asked as the menu opens.
+// menus given. On macOS the test reads the bar back from AppKit, on
+// Windows from a window's menu, and on the headless host it chooses
+// items by their titles; each works the bar as a click would: an item
+// runs its function, and enabled and checked are asked as the menu
+// opens.
+
+#if defined(ELEMENTS_HOST_UI_LIBRARY_WIN32)
+namespace
+{
+   std::wstring item_text(HMENU m, int i)
+   {
+      wchar_t text[128] = {};
+      GetMenuStringW(m, i, text, 128, MF_BYPOSITION);
+      return text;
+   }
+
+   // As a click on the item does.
+   void choose(HWND hwnd, HMENU m, int i)
+   {
+      SendMessageW(hwnd, WM_COMMAND
+       , MAKEWPARAM(GetMenuItemID(m, i), 0), 0);
+   }
+
+   // As the menu opening does.
+   UINT state(HWND hwnd, HMENU m, int i)
+   {
+      SendMessageW(hwnd, WM_INITMENUPOPUP, WPARAM(m), 0);
+      return GetMenuState(m, i, MF_BYPOSITION);
+   }
+}
+#endif
 TEST_CASE("The app's menu bar is the platform's own with the menus given")
 {
    app a{"menubar test"};
+#if defined(ELEMENTS_HOST_UI_LIBRARY_WIN32)
+   // A window made before the menus are given takes them, and its
+   // content keeps its size.
+   window w{"menubar test", window::standard, rect{20, 20, 420, 320}};
+   auto const content = w.size();
+#endif
 
    int opened = 0;
    int settings = 0;
@@ -111,6 +147,44 @@ TEST_CASE("The app's menu bar is the platform's own with the menus given")
    CHECK(recent == 1);
    CHECK(!headless::choose(a, {"File", "Close"}));       // not there
    CHECK(menus[1].items[3].is_checked());
+#elif defined(ELEMENTS_HOST_UI_LIBRARY_WIN32)
+   CHECK(w.size().x == content.x);
+   CHECK(w.size().y == content.y);
+
+   // Windows has no application menu: its items go to the end of File,
+   // before Exit.
+   HWND hwnd = w.host();
+   HMENU bar = GetMenu(hwnd);
+   REQUIRE(bar != nullptr);
+   REQUIRE(GetMenuItemCount(bar) == 3);
+   CHECK(item_text(bar, 0) == L"File");
+   CHECK(item_text(bar, 1) == L"Edit");
+   CHECK(item_text(bar, 2) == L"Window");
+
+   HMENU file = GetSubMenu(bar, 0);
+   REQUIRE(GetMenuItemCount(file) == 9);
+   CHECK(item_text(file, 0) == L"Open...\tCtrl+O");
+   CHECK(item_text(file, 6) == L"Settings...\tCtrl+,");
+   CHECK(item_text(file, 8) == L"Exit");
+
+   choose(hwnd, file, 0);
+   CHECK(opened == 1);
+   choose(hwnd, file, 6);
+   CHECK(settings == 1);
+
+   CHECK(GetMenuState(file, 1, MF_BYPOSITION) & MF_SEPARATOR);
+   CHECK(state(hwnd, file, 2) & MF_GRAYED);
+   can_reset = true;
+   CHECK(!(state(hwnd, file, 2) & MF_GRAYED));
+
+   CHECK(state(hwnd, file, 3) & MF_CHECKED);
+   choose(hwnd, file, 3);
+   CHECK(!(state(hwnd, file, 3) & MF_CHECKED));
+
+   HMENU recent_menu = GetSubMenu(file, 4);
+   REQUIRE(recent_menu != nullptr);
+   choose(hwnd, recent_menu, 0);
+   CHECK(recent == 1);
 #endif
 }
 
@@ -125,5 +199,16 @@ TEST_CASE("An app starts with the platform's standard menus")
    REQUIRE([bar numberOfItems] == 3);
    CHECK([[[bar itemAtIndex : 1] title] isEqualToString : @"Edit"]);
    CHECK([[[bar itemAtIndex : 2] title] isEqualToString : @"Window"]);
+#elif defined(ELEMENTS_HOST_UI_LIBRARY_WIN32)
+   window w{"menubar default"};
+   HMENU bar = GetMenu(w.host());
+   REQUIRE(bar != nullptr);
+   REQUIRE(GetMenuItemCount(bar) == 3);
+   CHECK(item_text(bar, 0) == L"File");
+   CHECK(item_text(bar, 1) == L"Edit");
+   CHECK(item_text(bar, 2) == L"Window");
+   HMENU file = GetSubMenu(bar, 0);
+   REQUIRE(GetMenuItemCount(file) == 1);
+   CHECK(item_text(file, 0) == L"Exit");
 #endif
 }

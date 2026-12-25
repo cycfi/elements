@@ -144,7 +144,7 @@ namespace cycfi::elements
          {
             case WM_CLOSE:
                ShowWindow(hwnd, SW_HIDE);
-               return on_close(info->wptr);
+               return on_close(info? info->wptr : nullptr);
 
             case WM_DPICHANGED:
                if (info)
@@ -286,11 +286,15 @@ namespace cycfi::elements
       ShowWindow(_window, SW_RESTORE);
    }
 
+   // The info is taken off the window first, so the messages it gets while
+   // it is destroyed find no window rather than one that is gone.
    window::~window()
    {
       detail::hide_menubar(_window);
-      delete get_window_info(_window);
-      DeleteObject(_window);
+      auto* info = get_window_info(_window);
+      SetWindowLongPtrW(_window, GWLP_USERDATA, 0);
+      delete info;
+      DestroyWindow(_window);
    }
 
    // The size is the content's, the client area, the frame left out, as

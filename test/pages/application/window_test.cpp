@@ -109,6 +109,19 @@ TEST_CASE("window page: the styles", "[window_page]")
       | window::miniaturizable | window::resizable));
 }
 
+#if defined(_WIN32)
+TEST_CASE("window page: a window is gone once destroyed", "[window_page]")
+{
+   HWND hwnd = nullptr;
+   {
+      window win("Gone", window::standard, rect{20, 20, 220, 170});
+      hwnd = win.host();
+      CHECK(IsWindow(hwnd));
+   }
+   CHECK(!IsWindow(hwnd));
+}
+#endif
+
 TEST_CASE("window page: example", "[window_page]")
 {
    app _app("Settings");

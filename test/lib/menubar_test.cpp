@@ -8,6 +8,8 @@
 
 #if defined(ELEMENTS_HOST_UI_LIBRARY_COCOA)
 # include <AppKit/AppKit.h>   // built as Objective-C++ on macOS
+# include <elements/view.hpp>
+# include <elements/window.hpp>
 #elif defined(ELEMENTS_HOST_UI_LIBRARY_HEADLESS)
 # include <elements/headless.hpp>
 #elif defined(ELEMENTS_HOST_UI_LIBRARY_WIN32)
@@ -212,3 +214,48 @@ TEST_CASE("An app starts with the platform's standard menus")
    CHECK(item_text(file, 0) == L"Exit");
 #endif
 }
+
+#if defined(ELEMENTS_HOST_UI_LIBRARY_COCOA)
+// The Edit menu's Undo and Redo are enabled only while the view has a
+// step to undo or redo, as AppKit asks the view each time a menu opens.
+TEST_CASE("Undo and Redo are enabled only with a step to undo or redo")
+{
+   app a{"menubar undo"};
+   window w{"menubar undo"};
+   view v{w};
+   id nsview = (__bridge id) v.host();
+   auto item = [](SEL action)
+   {
+      return [[NSMenuItem alloc]
+         initWithTitle : @"" action : action keyEquivalent : @""];
+   };
+   NSMenuItem* undo = item(@selector(undo:));
+   NSMenuItem* redo = item(@selector(redo:));
+   auto enabled = [&](NSMenuItem* i)
+   {
+      return bool([nsview validateMenuItem : i]);
+   };
+
+   CHECK(!enabled(undo));
+   CHECK(!enabled(redo));
+
+   int value = 1;
+   v.add_undo({
+      [&] { value = 0; return true; },
+      [&] { value = 1; return true; }
+   });
+   CHECK(enabled(undo));
+   CHECK(!enabled(redo));
+
+   CHECK(v.undo());
+   CHECK(value == 0);
+   CHECK(!enabled(undo));
+   CHECK(enabled(redo));
+
+   // After the last Redo there is nothing left to redo.
+   CHECK(v.redo());
+   CHECK(value == 1);
+   CHECK(enabled(undo));
+   CHECK(!enabled(redo));
+}
+#endif

@@ -8,6 +8,7 @@
 
 #include "utils.hpp"
 #include <algorithm>
+#include <cmath>
 
 namespace elements = cycfi::elements;
 
@@ -124,17 +125,24 @@ namespace cycfi::elements
          limits.max.x = std::min(limits.max.x, max_size);
          limits.max.y = std::min(limits.max.y, max_size);
 
-         auto w = ((r.right - r.left) - extra.x) / scale;
-         auto h = ((r.bottom - r.top) - extra.y) / scale;
+         // In whole pixels, a limit rounded up: at a scale such as 1.25 a
+         // limit may fall between pixels, and the window is then never
+         // smaller than the content's minimum, and holds its maximum whole.
+         auto pixels = [scale](float v)
+         {
+            return LONG(std::ceil(v * scale - 0.001f));
+         };
+         LONG const w = (r.right - r.left) - extra.x;
+         LONG const h = (r.bottom - r.top) - extra.y;
 
-         if (w > limits.max.x)
-            r.right = r.left + extra.x + (limits.max.x * scale);
-         if (w < limits.min.x)
-            r.right = r.left + extra.x + (limits.min.x * scale);
-         if (h > limits.max.y)
-            r.bottom = r.top + extra.y + (limits.max.y * scale);
-         if (h < limits.min.y)
-            r.bottom = r.top + extra.y + (limits.min.y * scale);
+         if (w > pixels(limits.max.x))
+            r.right = r.left + extra.x + pixels(limits.max.x);
+         if (w < pixels(limits.min.x))
+            r.right = r.left + extra.x + pixels(limits.min.x);
+         if (h > pixels(limits.max.y))
+            r.bottom = r.top + extra.y + pixels(limits.max.y);
+         if (h < pixels(limits.min.y))
+            r.bottom = r.top + extra.y + pixels(limits.min.y);
       }
 
       LRESULT CALLBACK handle_event(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam)
@@ -316,8 +324,8 @@ namespace cycfi::elements
       auto extra = window_frame_size(_window);
       RECT frame;
       GetWindowRect(_window, &frame);
-      frame.right = frame.left + extra.x + LONG(p.x * scale);
-      frame.bottom = frame.top + extra.y + LONG(p.y * scale);
+      frame.right = frame.left + extra.x + std::lround(p.x * scale);
+      frame.bottom = frame.top + extra.y + std::lround(p.y * scale);
       constrain_size(
          _window, frame, get_window_info(_window)->limits);
 
@@ -365,7 +373,7 @@ namespace cycfi::elements
       GetWindowRect(_window, &frame);
 
       MoveWindow(
-         _window, p.x * scale, p.y * scale,
+         _window, std::lround(p.x * scale), std::lround(p.y * scale),
          frame.right - frame.left,
          frame.bottom - frame.top,
          true // repaint

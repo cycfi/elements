@@ -5,6 +5,22 @@ would otherwise have lived in commit bodies (commit messages are kept to a
 single subject line). Hashes are the post-rewrite short hashes on the branch
 named in the heading.
 
+## 2026-12-30 -- macOS CI on a local Mac, Artist with libunibreak 8.0.1 (develop)
+
+**TL;DR:** develop's macOS CI moves from GitHub, which is short of macOS
+runners, to a nightly script on a Mac, as Intel and ARM builds. Artist moves
+to the commit whose libunibreak passes the Intel sanitizers.
+
+- `64d5ea66` `lib/artist` moves to Artist 11c42748. Its old libunibreak called
+  its UTF-32 reader through a mismatched function type, a UBSan error on
+  Intel (KB artist bug B2).
+- `.github/scripts/local_macos.py` builds the tip of develop and records
+  each result as a commit status, which the build grid reads. Sanitize runs
+  on Mondays. On GitHub, the macOS build jobs remain for pull requests and
+  manual runs, and the macOS Sanitize jobs are gone.
+- Tested: the six macOS Sanitize jobs as Intel builds, on that Artist, all
+  pass.
+
 ## 2026-12-07 -- 1.1 beta 1 (develop; tagged v1.1.0-beta.1)
 
 **TL;DR:** develop becomes the 1.1 beta, on Artist v1.1.0-beta.1 and its

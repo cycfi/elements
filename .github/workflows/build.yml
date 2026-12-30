@@ -67,10 +67,7 @@ jobs:
         - name: "Windows MSVC x64"
           os: windows-latest
           triplet: x64-windows
-        # NOTE: macOS Intel (macos-13 / x64-osx) is deferred -- GitHub is
-        # retiring Intel macOS runners (all current hosted macOS runners are
-        # arm64), so the job never gets picked up. Seed x64-osx locally from an
-        # Intel Mac with R2 write creds instead. Revisit if a runner appears.
+        # macOS, Intel and arm64, runs nightly on a Mac (local_macos.py).
         - name: "Ubuntu GCC x64"
           # 22.04 (glibc 2.35) sets the prebuilt-bundle floor — see SkiaPrebuilt.
           os: ubuntu-22.04
@@ -80,7 +77,7 @@ jobs:
         # NOTE: windows-11-arm / arm64-windows is deferred — the VS ARM64
         # toolchain on that runner needs a vswhere-based vcvars lookup (the
         # hardcoded Enterprise path fails: CMAKE_C_COMPILER not set). Revisit.
-        - name: "macOS Clang arm64"
+        - name: "macOS Clang"
           os: macos-15
           triplet: arm64-osx
           pkg_config_path: "/opt/homebrew/lib/pkgconfig"
@@ -89,6 +86,15 @@ jobs:
           os: ubuntu-22.04-arm
           triplet: arm64-linux
           pkg_config_path: "/usr/lib/aarch64-linux-gnu/pkgconfig:/usr/share/pkgconfig"
+        exclude:
+        # A Mac runs this nightly for develop (local_macos.py). A pull
+        # request's, or one started by hand, stays here. The whole entry is
+        # given, so that it matches.
+        - config:
+            name: ${{ github.event_name == 'push' && 'macOS Clang' || 'none' }}
+            os: macos-15
+            triplet: arm64-osx
+            pkg_config_path: "/opt/homebrew/lib/pkgconfig"
     steps:
     - name: Checkout
       uses: actions/checkout@v4
@@ -250,6 +256,13 @@ jobs:
           os: macos-15
         - name: "Ubuntu GCC"
           os: ubuntu-latest
+        exclude:
+        # A Mac runs this nightly for develop (local_macos.py). A pull
+        # request's, or one started by hand, stays here. The whole entry is
+        # given, so that it matches.
+        - config:
+            name: ${{ github.event_name == 'push' && 'macOS Clang' || 'none' }}
+            os: macos-15
     steps:
     - name: Checkout
       uses: actions/checkout@v4
@@ -357,10 +370,12 @@ jobs:
   ###########################################################################
   build-quartz2d:
     name: "Quartz2D (macOS Clang)"
+    # A Mac runs this nightly for develop (local_macos.py). A pull request's,
+    # or one started by hand, stays here.
     if: >
-      github.event_name != 'workflow_dispatch' ||
-      inputs.job == 'all' ||
-      inputs.job == 'quartz2d'
+      github.event_name == 'pull_request' ||
+      (github.event_name == 'workflow_dispatch' &&
+       (inputs.job == 'all' || inputs.job == 'quartz2d'))
     runs-on: macos-15
     steps:
     - name: Checkout
@@ -479,6 +494,13 @@ jobs:
           os: macos-15
         - name: "Ubuntu GCC"
           os: ubuntu-latest
+        exclude:
+        # A Mac runs this nightly for develop (local_macos.py). A pull
+        # request's, or one started by hand, stays here. The whole entry is
+        # given, so that it matches.
+        - config:
+            name: ${{ github.event_name == 'push' && 'macOS Clang' || 'none' }}
+            os: macos-15
     steps:
     - name: Checkout
       uses: actions/checkout@v4
@@ -669,6 +691,13 @@ jobs:
         - { name: "Windows Cairo",    os: windows-latest, backend: ELEMENTS_CAIRO }
         - { name: "Linux X11 Cairo",  os: ubuntu-latest,  backend: ELEMENTS_CAIRO }
         - { name: "Linux X11 Skia",   os: ubuntu-latest,  backend: ELEMENTS_SKIA }
+        exclude:
+        # A Mac runs the macOS ones nightly for develop (local_macos.py). A
+        # pull request's, or one started by hand, stays here. The whole entry
+        # is given, so that it matches.
+        - config: { name: "macOS Quartz2D", os: "${{ github.event_name == 'push' && 'macos-15' || 'none' }}", backend: "" }
+        - config: { name: "macOS Skia", os: "${{ github.event_name == 'push' && 'macos-15' || 'none' }}", backend: ELEMENTS_SKIA }
+        - config: { name: "macOS Cairo", os: "${{ github.event_name == 'push' && 'macos-15' || 'none' }}", backend: ELEMENTS_CAIRO }
     env:
       BACKEND: ${{ matrix.config.backend && format('-D{0}=ON', matrix.config.backend) || '' }}
     steps:
@@ -749,6 +778,7 @@ jobs:
     permissions:
       contents: write
       actions: read
+      statuses: read
     steps:
     - name: Checkout
       uses: actions/checkout@v4
@@ -759,8 +789,22 @@ jobs:
       env:
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       run: |
-        gh api repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/jobs \
+        repo=${{ github.repository }}
+        gh api repos/$repo/actions/runs/${{ github.run_id }}/jobs \
           --paginate --jq '.jobs[] | {name, conclusion}' > jobs.jsonl
+        # The macOS jobs run nightly on a Mac (local_macos.py), which leaves
+        # their results on the commit it built, as statuses. They are taken
+        # from the newest develop commit that has any.
+        for sha in $(gh api "repos/$repo/commits?sha=develop&per_page=30" --jq '.[].sha'); do
+          found=$(gh api "repos/$repo/commits/$sha/status?per_page=100" \
+            --jq '.statuses[]
+              | select(.context | test("^local / build.yml / .+ \\((Intel|ARM)\\)$"))
+              | {name: (.context | split(" / ")[2:] | join(" / ")), conclusion: .state}')
+          if [ -n "$found" ]; then
+            echo "$found" >> jobs.jsonl
+            break
+          fi
+        done
         python3 .github/scripts/status_grid.py --title "Elements build" \
           --exclude '^Status$' --out build.svg jobs.jsonl
         bash .github/scripts/publish_status.sh build.svg

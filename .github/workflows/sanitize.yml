@@ -11,7 +11,8 @@
 # Skia. With neither on MSVC, Windows Skia runs its windowed tests plain, on
 # Mesa's software OpenGL, as the runner has no GPU. Builds are RelWithDebInfo. The jobs are long, so this runs weekly
 # (GitHub schedules only the default branch, which then tests develop), by
-# hand, and when this file changes.
+# hand, and when this file changes. The macOS jobs run on a Mac instead, on
+# Mondays (.github/scripts/local_macos.py).
 
 name: Sanitize
 
@@ -40,18 +41,6 @@ jobs:
       matrix:
         config:
         # --- AddressSanitizer + UndefinedBehaviorSanitizer (UBSan alone on Skia) ---
-        - name: "ASan macOS Quartz 2D"
-          os: macos-15
-          sanitizer: address
-          cmake: -DELEMENTS_QUARTZ_2D=ON
-        - name: "UBSan macOS Skia"
-          os: macos-15
-          sanitizer: undefined
-          cmake: -DELEMENTS_SKIA=ON
-        - name: "ASan macOS Cairo"
-          os: macos-15
-          sanitizer: address
-          cmake: -DELEMENTS_CAIRO=ON
         - name: "ASan Windows Direct2D"
           os: windows-latest
           sanitizer: address
@@ -81,18 +70,6 @@ jobs:
           sanitizer: undefined
           cmake: -DELEMENTS_HOST_UI_LIBRARY=x11 -DELEMENTS_SKIA=ON
         # --- ThreadSanitizer ---
-        - name: "TSan macOS Quartz 2D"
-          os: macos-15
-          sanitizer: thread
-          cmake: -DELEMENTS_QUARTZ_2D=ON
-        - name: "TSan macOS Skia"
-          os: macos-15
-          sanitizer: thread
-          cmake: -DELEMENTS_SKIA=ON
-        - name: "TSan macOS Cairo"
-          os: macos-15
-          sanitizer: thread
-          cmake: -DELEMENTS_CAIRO=ON
         - name: "TSan Linux GTK Cairo"
           os: ubuntu-latest
           sanitizer: thread
@@ -117,10 +94,6 @@ jobs:
         # A scheduled run starts from the default branch; test develop.
         ref: ${{ github.event_name == 'schedule' && 'develop' || '' }}
         submodules: recursive
-
-    - name: Install dependencies (macOS)
-      if: runner.os == 'macOS'
-      run: brew install ninja
 
     - name: Install dependencies (Windows)
       if: runner.os == 'Windows'

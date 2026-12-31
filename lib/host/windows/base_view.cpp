@@ -492,8 +492,15 @@ namespace cycfi::elements
                   // quantised by the vblank wait EndDraw does by default.
                   // This is the Direct2D counterpart of the Skia host's
                   // wglSwapIntervalEXT(0).
-                  auto present = perf::enabled()?
-                     D2D1_PRESENT_OPTIONS_IMMEDIATELY : D2D1_PRESENT_OPTIONS_NONE;
+                  //
+                  // The frame is retained: a paint draws only its dirty
+                  // areas over the last one, which PRESENT_OPTIONS_NONE
+                  // may discard.
+                  auto present = D2D1_PRESENT_OPTIONS(
+                     D2D1_PRESENT_OPTIONS_RETAIN_CONTENTS
+                   | (perf::enabled()?
+                     D2D1_PRESENT_OPTIONS_IMMEDIATELY
+                     : D2D1_PRESENT_OPTIONS_NONE));
 
                   d2d::get_factory().CreateHwndRenderTarget(
                      props, D2D1::HwndRenderTargetProperties(hwnd, px, present),

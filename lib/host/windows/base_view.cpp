@@ -50,6 +50,7 @@
 #include <chrono>
 #include <cmath>
 #include <map>
+#include <vector>
 
 #if defined(ARTIST_SKIA)
 # include <gl/gl.h>
@@ -328,29 +329,72 @@ namespace cycfi::elements
       }
 #endif // ARTIST_SKIA
 
+      // A physical pixel rect of the window, in the logical units the
+      // canvas draws in on every backend below (Skia and Cairo scale the
+      // canvas, Direct2D scales through the target's DPI).
+      rect logical(RECT const& r, float scale)
+      {
+         return {r.left / scale, r.top / scale,
+            r.right / scale, r.bottom / scale};
+      }
+
+      // The rects of the window's update region, in logical units, or
+      // none when the region is one rect, or too many to draw one by one:
+      // the paint's bounding rect is drawn then. Meters spread across a
+      // console are redrawn alone, not with the knobs and faders that lie
+      // in the bounding box of them all.
+      std::vector<rect> dirty_rects(HWND hwnd, float scale)
+      {
+         constexpr DWORD max_rects = 32;
+         std::vector<rect> rects;
+         HRGN rgn = CreateRectRgn(0, 0, 0, 0);
+         if (rgn && GetUpdateRgn(hwnd, rgn, false) == COMPLEXREGION)
+         {
+            DWORD const size = GetRegionData(rgn, 0, nullptr);
+            std::vector<DWORD> buf((size + sizeof(DWORD) - 1) / sizeof(DWORD));
+            auto* data = reinterpret_cast<RGNDATA*>(buf.data());
+            if (size != 0
+               && GetRegionData(rgn, size, data) == size
+               && data->rdh.nCount <= max_rects)
+            {
+               auto const* r = reinterpret_cast<RECT const*>(data->Buffer);
+               for (DWORD i = 0; i != data->rdh.nCount; ++i)
+                  rects.push_back(logical(r[i], scale));
+            }
+         }
+         if (rgn)
+            DeleteObject(rgn);
+         return rects;
+      }
+
       LRESULT on_paint(HWND hwnd, view_info* info)
       {
          if (base_view* view = info->_vptr)
          {
+            auto scale = get_scale_for_window(hwnd);
+
+            // BeginPaint empties the update region, so read it first.
+            auto dirty = dirty_rects(hwnd, scale);
+
             PAINTSTRUCT ps;
             HDC hdc = BeginPaint(hwnd, &ps);
             SetBkMode(hdc, TRANSPARENT);
 
-            auto scale = get_scale_for_window(hwnd);
+            if (dirty.empty())
+               dirty.push_back(logical(ps.rcPaint, scale));
 
-            // Only the invalidated area is repainted. ps.rcPaint is in
-            // physical pixels; the canvas draws in logical units on every
-            // backend below (Skia and Cairo scale the canvas, Direct2D
-            // scales through the target's DPI), so convert once here. A
-            // refresh(rect) that redraws the whole window otherwise costs
-            // the same as a full-window redraw.
-            rect const dirty{
-               ps.rcPaint.left / scale, ps.rcPaint.top / scale,
-               ps.rcPaint.right / scale, ps.rcPaint.bottom / scale};
-            auto clip_to_dirty = [&dirty](canvas& cnv)
+            // Each dirty rect is clipped to and drawn on its own, and the
+            // view culls what lies outside the clip, so refreshing a few
+            // small areas costs only what they hold.
+            auto draw_dirty = [&dirty, view](canvas& cnv)
             {
-               cnv.add_rect(dirty);
-               cnv.clip();
+               for (auto const& r : dirty)
+               {
+                  auto state = cnv.new_state();
+                  cnv.add_rect(r);
+                  cnv.clip();
+                  view->draw(cnv);
+               }
             };
 
 #if defined(ARTIST_SKIA)
@@ -392,8 +436,7 @@ namespace cycfi::elements
                gpu_canvas->save();
                gpu_canvas->scale(scale, scale);
                auto cnv = canvas{gpu_canvas};
-               clip_to_dirty(cnv);
-               view->draw(cnv);
+               draw_dirty(cnv);
                gpu_canvas->restore();
                info->_ctx->flushAndSubmit(info->_surface.get(),
                   perf::enabled()? GrSyncCpu::kYes : GrSyncCpu::kNo);
@@ -413,8 +456,7 @@ namespace cycfi::elements
             auto _perf_t0 = std::chrono::steady_clock::now();
             {
                auto cnv = canvas{context};
-               clip_to_dirty(cnv);
-               view->draw(cnv);
+               draw_dirty(cnv);
             }
             cairo_destroy(context);
             cairo_surface_flush(surface);
@@ -489,8 +531,7 @@ namespace cycfi::elements
                {
                   d2d::context ctx{info->_target};
                   auto cnv = canvas{&ctx};
-                  clip_to_dirty(cnv);
-               view->draw(cnv);
+                  draw_dirty(cnv);
                }
                info->_target->Flush();
                double _perf_ms = std::chrono::duration<double, std::milli>(

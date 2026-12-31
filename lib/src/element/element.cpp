@@ -244,6 +244,23 @@ namespace cycfi::elements
 
    /**
     * \brief
+    *    Refreshes each of the targets this element is, or holds, in one
+    *    walk of the tree. A container visits all its visible children,
+    *    so the walk costs one search for an element, however many there
+    *    are.
+    */
+   void element::refresh_each(
+      context const& ctx, std::span<refresh_target const> targets)
+   {
+      for (auto const& t : targets)
+      {
+         if (t.first == this)
+            ctx.view.refresh(ctx, t.second);
+      }
+   }
+
+   /**
+    * \brief
     *    Executes a function within the given context.
     *
     *    This function provides a way to encapsulate a behaviour or action

@@ -287,38 +287,28 @@ namespace cycfi::elements
          asio::post(_io, [this]() { refresh_pending(); });
    }
 
-   // Refreshing an element searches the tree for it, computing the
-   // layout on the way down, so each one costs as much as the tree is
-   // big: about 5 ms in a Debug build of a 150 parameter plugin editor.
-   // A few are refreshed where they are, which keeps a drag redrawing
-   // only its control and its readout; past that, the whole view is
-   // refreshed once, and drawn once.
+   // Refreshing an element searches the tree for it, so each search
+   // costs as much as the tree is big. All the pending elements are found
+   // in one walk instead, so a burst of them (the meters of a console,
+   // every control of a preset) costs one search, and each is refreshed
+   // where it is.
    void view::refresh_pending()
    {
-      constexpr std::size_t max_searches = 4;
-
       std::vector<pending_refresh> pending;
       {
          std::lock_guard<std::mutex> lock(_pending_mutex);
          pending.swap(_pending);
       }
-
-      if (pending.size() > max_searches)
-      {
-         base_view::refresh();
+      if (pending.empty())
          return;
-      }
 
-      for (auto const& p : pending)
-      {
-         with_context_do(
-            [&p](auto const& ctx, auto& _main_element)
-            {
-               _main_element.refresh(ctx, *p.first, p.second);
-            },
-            *this, _current_bounds
-         );
-      }
+      with_context_do(
+         [&pending](auto const& ctx, auto& _main_element)
+         {
+            _main_element.refresh_each(ctx, pending);
+         },
+         *this, _current_bounds
+      );
    }
 
    void view::refresh(context const& ctx, int outward)

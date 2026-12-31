@@ -10,6 +10,8 @@
 #include <infra/string_view.hpp>
 #include <infra/support.hpp>
 #include <memory>
+#include <span>
+#include <utility>
 #include <type_traits>
 #include <concepts>
 
@@ -79,6 +81,10 @@ namespace cycfi::elements
       virtual void            layout(context const& ctx);
       virtual void            refresh(context const& ctx, element& e, int outward = 0);
       void                    refresh(context const& ctx, int outward = 0);
+
+      // An element to refresh and how far outward, as in refresh
+      using refresh_target = std::pair<element*, int>;
+      virtual void            refresh_each(context const& ctx, std::span<refresh_target const> targets);
 
       using context_function = std::function<void(context const& ctx)>;
       virtual void            in_context_do(context const& ctx, element& e, context_function f);

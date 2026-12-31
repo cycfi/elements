@@ -182,7 +182,7 @@ namespace cycfi::elements
       // burst of them (every control of a preset, loaded at once) costs
       // one refresh rather than a search of the tree for each. See
       // refresh_pending.
-      using pending_refresh = std::pair<element*, int>;
+      using pending_refresh = element::refresh_target;
       std::vector<pending_refresh>
                               _pending;
       std::mutex              _pending_mutex;

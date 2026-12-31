@@ -70,6 +70,7 @@ namespace cycfi::elements
       void                    draw(context const& ctx) override;
       void                    layout(context const& ctx) override;
       void                    refresh(context const& ctx, element& element, int outward = 0) override;
+      void                    refresh_each(context const& ctx, std::span<element::refresh_target const> targets) override;
       void                    in_context_do(context const& ctx, element& e, context_function f) override;
       std::string             class_name() const override { return this->get().class_name(); }
 
@@ -248,6 +249,14 @@ namespace cycfi::elements
    indirect<Base>::refresh(context const& ctx, element& e, int outward)
    {
       this->get().refresh(ctx, e, outward);
+   }
+
+   template <concepts::Element Base>
+   inline void
+   indirect<Base>::refresh_each(
+      context const& ctx, std::span<element::refresh_target const> targets)
+   {
+      this->get().refresh_each(ctx, targets);
    }
 
    template <concepts::Element Base>

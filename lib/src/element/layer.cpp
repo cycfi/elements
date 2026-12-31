@@ -120,6 +120,19 @@ namespace cycfi::elements
       }
    }
 
+   void deck_element::refresh_each(
+      context const& ctx, std::span<refresh_target const> targets)
+   {
+      element::refresh_each(ctx, targets);
+      if (_selected_index < size())
+      {
+         rect bounds = bounds_of(ctx, _selected_index);
+         auto& elem = at(_selected_index);
+         context ectx{ctx, &elem, bounds};
+         elem.refresh_each(ectx, targets);
+      }
+   }
+
    void deck_element::in_context_do(context const& ctx, element& e, context_function f)
    {
       if (&e == this)

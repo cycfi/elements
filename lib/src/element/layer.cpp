@@ -33,6 +33,9 @@ namespace cycfi::elements
 
    void layer_element::layout(context const& ctx)
    {
+      _limits.clear();
+      for (std::size_t ix = 0; ix != size(); ++ix)
+         _limits.push_back(at(ix).limits(ctx));
       for (std::size_t ix = 0; ix != size(); ++ix)
       {
          auto& e = at(ix);
@@ -79,7 +82,9 @@ namespace cycfi::elements
       auto top = ctx.bounds.top;
       auto width = ctx.bounds.width();
       auto height = ctx.bounds.height();
-      auto  limits = at(index).limits(ctx);
+      // Measured again only if the elements changed since the layout
+      auto  limits = _limits.size() == size()?
+         _limits[index] : at(index).limits(ctx);
 
       clamp_min(width, limits.min.x);
       clamp_max(width, limits.max.x);

@@ -36,12 +36,21 @@ namespace cycfi::elements
    {
    public:
 
+      void                    layout(context const& ctx) override;
       void                    draw(context const& ctx) override;
 
       virtual double          halign() const = 0;
       virtual void            halign(double val) = 0;
       virtual double          valign() const = 0;
       virtual void            valign(double val) = 0;
+
+   protected:
+
+      // The subject's limits, as of the last layout. The subject is laid
+      // out at its own size then, and moved, not laid out again, as the
+      // port's alignment changes: an element's layout is relative to its
+      // bounds.
+      view_limits             _content;
    };
 
    rect get_port_bounds(context const& ctx);

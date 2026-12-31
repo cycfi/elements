@@ -18,6 +18,12 @@ namespace cycfi::elements
    ////////////////////////////////////////////////////////////////////////////
    // port_base class implementation
    ////////////////////////////////////////////////////////////////////////////
+   void port_base::layout(context const& ctx)
+   {
+      _content = subject().limits(ctx);
+      proxy_base::layout(ctx);
+   }
+
    void port_base::draw(context const& ctx)
    {
       auto state = ctx.canvas.new_state();
@@ -58,7 +64,7 @@ namespace cycfi::elements
 
    void port_element::prepare_subject(context& ctx)
    {
-      view_limits    e_limits          = subject().limits(ctx);
+      view_limits    e_limits          = _content;
       double         elem_width        = e_limits.min.x;
       double         elem_height       = e_limits.min.y;
       double         available_width   = ctx.parent->bounds.width();
@@ -68,8 +74,6 @@ namespace cycfi::elements
       ctx.bounds.width(elem_width);
       ctx.bounds.top -= (elem_height - available_height) * _valign;
       ctx.bounds.height(elem_height);
-
-      subject().layout(ctx);
    }
 
    view_limits vport_element::limits(basic_context const& ctx) const
@@ -80,14 +84,12 @@ namespace cycfi::elements
 
    void vport_element::prepare_subject(context& ctx)
    {
-      view_limits e_limits = subject().limits(ctx);
+      view_limits e_limits = _content;
       double elem_height = e_limits.min.y;
       double available_height = ctx.parent->bounds.height();
 
       ctx.bounds.top -= (elem_height - available_height) * _valign;
       ctx.bounds.height(elem_height);
-
-      subject().layout(ctx);
    }
 
    view_limits hport_element::limits(basic_context const& ctx) const
@@ -98,14 +100,12 @@ namespace cycfi::elements
 
    void hport_element::prepare_subject(context& ctx)
    {
-      view_limits e_limits = subject().limits(ctx);
+      view_limits e_limits = _content;
       double elem_width = e_limits.min.x;
       double available_width = ctx.parent->bounds.width();
 
       ctx.bounds.left -= (elem_width - available_width) * _halign;
       ctx.bounds.width(elem_width);
-
-      subject().layout(ctx);
    }
 
    /**
@@ -280,7 +280,7 @@ namespace cycfi::elements
 
    void scroller_base::prepare_subject(context& ctx)
    {
-      view_limits e_limits = subject().limits(ctx);
+      view_limits e_limits = _content;
 
       if (allow_vscroll())
       {
@@ -305,7 +305,6 @@ namespace cycfi::elements
             ctx.bounds.left -= (elem_width - available_width) * halign();
          ctx.bounds.width(elem_width);
       }
-      subject().layout(ctx);
    }
 
    element* scroller_base::hit_test(context const& ctx, point p, bool leaf, bool control)
@@ -321,7 +320,7 @@ namespace cycfi::elements
    scroller_base::get_scrollbar_bounds(context const& ctx)
    {
       scrollbar_bounds r;
-      view_limits e_limits = subject().limits(ctx);
+      view_limits e_limits = _content;
       theme const& thm = get_theme();
 
       r.has_h = allow_hscroll() &&
@@ -366,7 +365,7 @@ namespace cycfi::elements
       if (has_scrollbars())
       {
          scrollbar_bounds sb = get_scrollbar_bounds(ctx);
-         view_limits e_limits = subject().limits(ctx);
+         view_limits e_limits = _content;
          point mp = ctx.cursor_pos();
 
          if (sb.has_v)
@@ -379,7 +378,7 @@ namespace cycfi::elements
 
    bool scroller_base::scroll(context const& ctx, point dir, point p)
    {
-      view_limits e_limits = subject().limits(ctx);
+      view_limits e_limits = _content;
       bool redraw = false;
 
       // Only content larger than the port scrolls.
@@ -476,7 +475,7 @@ namespace cycfi::elements
          return false;
 
       scrollbar_bounds  sb = get_scrollbar_bounds(ctx);
-      view_limits       e_limits = subject().limits(ctx);
+      view_limits       e_limits = _content;
 
       auto valign_ = [&](double align)
       {
@@ -676,7 +675,7 @@ namespace cycfi::elements
             case key_code::page_up:
             case key_code::page_down:
             {
-               view_limits e_limits = subject().limits(ctx);
+               view_limits e_limits = _content;
                scrollbar_bounds sb = get_scrollbar_bounds(ctx);
                rect b = scroll_bar_position(
                   ctx, {valign(), e_limits.min.y, sb.vscroll_bounds});

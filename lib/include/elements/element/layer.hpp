@@ -8,6 +8,7 @@
 
 #include <elements/element/composite.hpp>
 #include <algorithm>
+#include <vector>
 
 namespace cycfi::elements
 {
@@ -36,6 +37,10 @@ namespace cycfi::elements
    private:
 
       point                   _previous_size;
+
+      // Each element's limits, as of the last layout, so that placing
+      // it, at every draw, does not measure it again.
+      std::vector<view_limits> _limits;
    };
 
    /**

@@ -269,9 +269,7 @@ namespace cycfi::elements
       _content.end_focus();
       _content = list;
       std::reverse(_content.begin(), _content.end());
-      set_limits();
-      update_drop_types();
-      update_hotkeys();
+      layout();
    }
 
    namespace detail
@@ -295,9 +293,7 @@ namespace cycfi::elements
       _content.end_focus();
       _content = {detail::add_element(std::forward<E>(elements))...};
       std::reverse(_content.begin(), _content.end());
-      set_limits();
-      update_drop_types();
-      update_hotkeys();
+      layout();
    }
 
    inline void view::add(element_ptr e, bool focus_top)

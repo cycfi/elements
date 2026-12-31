@@ -132,7 +132,12 @@ namespace cycfi::elements
 
    void list::draw(context const& ctx)
    {
+      // Cells added or removed since the layout change the list's size:
+      // lay out the view again, so what holds the list (a scroller) sees it.
+      auto const full_size = _main_axis_full_size;
       sync(ctx);
+      if (_main_axis_full_size != full_size)
+         ctx.view.post([&view = ctx.view]{ view.layout(); });
       if (_relinquish_focus_request)
       {
          relinquish_focus(*this, ctx);

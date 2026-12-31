@@ -104,14 +104,13 @@ namespace cycfi::elements
       if (_content.empty())
          return;
 
-      // Update the limits and constrain the window size to the limits
-      set_limits();
-
       auto size_ = size();
       rect subj_bounds = {0, 0, size_.x, size_.y};
       context ctx{*this, cnv, &_main_element, subj_bounds};
 
-      // layout the subject only if the window bounds changes
+      // Lay out the subject only if the window bounds change. Its limits
+      // are worked out when it is given or laid out (see layout), not at
+      // every draw: what changes an element's size calls layout.
       if (subj_bounds != _current_bounds)
       {
          _current_bounds = subj_bounds;
@@ -166,6 +165,7 @@ namespace cycfi::elements
 
    void view::layout()
    {
+      set_limits();
       update_drop_types();
       update_hotkeys();
       if (_current_bounds.is_empty())
@@ -181,6 +181,7 @@ namespace cycfi::elements
 
    void view::layout(element& element)
    {
+      set_limits();
       update_drop_types();
       update_hotkeys();
       if (_current_bounds.is_empty())

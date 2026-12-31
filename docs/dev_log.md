@@ -5,6 +5,33 @@ would otherwise have lived in commit bodies (commit messages are kept to a
 single subject line). Hashes are the post-rewrite short hashes on the branch
 named in the heading.
 
+## 2026-12-31 -- redraws and layout on demand (ascend)
+
+**TL;DR:** a refresh of many small areas, such as a console's meters,
+redraws only those areas, and geometry is worked out when the view lays
+out, not at every draw. Ascend's console in REAPER on the Windows laptop
+went from all of the main thread to 4.3 ms a frame.
+
+- `f31cdfcd` `element::refresh_each(ctx, targets)` refreshes each of a list
+  of elements met in one walk of the tree. `view::refresh_pending` uses it
+  for every pending refresh, so past four of them it no longer refreshes
+  the whole view (B7).
+- `ebfbfabe` On Windows each rect of the update region is clipped to and
+  drawn on its own, up to 32, so meters spread across a window do not
+  redraw the controls in their bounding box.
+- `f6344336` The Direct2D target is made with
+  `D2D1_PRESENT_OPTIONS_RETAIN_CONTENTS`: a paint draws over the last frame,
+  which `PRESENT_OPTIONS_NONE` may discard.
+- `7640c59e` Ports and scrollers keep their content's limits from
+  `layout()` and only shift the content as they scroll; a layer keeps its
+  children's limits; the view works out its limits in `content()` and
+  `layout()`, not in `draw()` (B8). Before, each of the 18 areas of a frame
+  laid out the whole console again. The rule this adds: what changes an
+  element's size calls `view.layout()`. The list and the text box do so
+  themselves, posting it when their size changes, as the flow already did.
+  Checked with the List, ActiveList and TextEdit examples on the Mac, and
+  Ascend's console on Windows.
+
 ## 2026-12-13 -- drop inserter editing (q_host)
 
 **TL;DR:** the drop inserter, behind the list, row and flow arrangers,

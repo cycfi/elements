@@ -909,6 +909,43 @@ TEST_CASE("menu keys: a row reached by key scrolls into view, no more than it ne
    CHECK(m.row(i + 1).bottom == Approx(lb.bottom).margin(0.5));   // no move
 }
 
+TEST_CASE("menu keys: right opens a maker's submenu, left comes back", "[menu_keys]")
+{
+   nested_menu m;
+   REQUIRE(m.open());
+   m.tv.view_.scroll({0, -100}, center(m.list_bounds()));
+   wait(m.tv.view_);
+   m.tv.draw();
+   int i = 0;
+   while (!m.row(i).includes(center(m.list_bounds())))
+      ++i;
+   enter_list(m, i);
+   auto const at = m.sc->valign();
+   REQUIRE(at > 0);
+
+   auto const n = std::to_string(i);
+   m.press(key_code::right);
+   CHECK(m.layers() == m.base + 2);
+   CHECK(m.selected() == "M" + n + " P" + n);
+   m.press(key_code::left);
+   CHECK(m.layers() == m.base + 1);
+   CHECK(m.selected(true) == "M" + n);
+   CHECK(m.sc->valign() == at);
+}
+
+TEST_CASE("menu keys: return on a maker opens it, on a plugin picks it", "[menu_keys]")
+{
+   nested_menu m;
+   REQUIRE(m.open());
+   enter_list(m, 0);
+   m.press(key_code::enter);
+   CHECK(m.layers() == m.base + 2);
+   CHECK(m.selected() == "M0 P0");
+   m.press(key_code::enter);
+   CHECK(m.picked == 0);
+   CHECK(!m.open());
+}
+
 TEST_CASE("menu keys: after the wheel, from the selected row", "[menu_keys]")
 {
    nested_menu m;
@@ -921,6 +958,23 @@ TEST_CASE("menu keys: after the wheel, from the selected row", "[menu_keys]")
    m.press(key_code::down);
    CHECK(m.selected() == "M1");
    CHECK(m.row(1).top >= m.list_bounds().top - 0.5);   // back in view
+}
+
+TEST_CASE("menu keys: right and return on a maker the wheel moved out of view", "[menu_keys]")
+{
+   for (auto k : {key_code::right, key_code::enter})
+   {
+      nested_menu m;
+      REQUIRE(m.open());
+      enter_list(m, 0);
+      m.tv.view_.scroll({0, -300}, center(m.list_bounds()));
+      wait(m.tv.view_);
+      m.tv.draw();
+      REQUIRE(m.sc->valign() > 0);
+      m.press(k);
+      CHECK(m.layers() == m.base + 2);      // its submenu opens
+      CHECK(m.sc->valign() == 0);           // by the maker, back in view
+   }
 }
 
 TEST_CASE("menu keys: after the pointer chose another row, from that row", "[menu_keys]")

@@ -170,13 +170,48 @@ namespace cycfi::elements
    }
 
    // Up and Down move through all of the menu's items, into and out of a
-   // list that scrolls.
+   // list that scrolls. Return, Escape, Left and Right go to the selected
+   // item, wherever the mouse or the keys selected it; with none selected,
+   // to the focus, as other keys do. Return and Right, which may open the
+   // item's submenu, first scroll the item into view.
    bool basic_popup_menu_element::key(context const& ctx, key_info k)
    {
       bool const press =
          k.action == key_action::press || k.action == key_action::repeat;
       if (press && (k.key == key_code::up || k.key == key_code::down))
          return move_selection(ctx, *this, k.key == key_code::down);
+
+      bool const opens = k.key == key_code::enter || k.key == key_code::right;
+      bool const to_selected = press && (opens ||
+         k.key == key_code::escape || k.key == key_code::left);
+      if (to_selected)
+      {
+         if (opens)
+         {
+            for_each_item(ctx, *this,
+               [](context const& ictx, menu_item& e)
+               {
+                  if (!e.is_selected())
+                     return false;
+                  scrollable::find(ictx).scroll_into_view(ictx.bounds);
+                  return true;
+               }
+            );
+         }
+
+         bool r = false;
+         bool const found = for_each_item(ctx, *this,
+            [&](context const& ictx, menu_item& e)
+            {
+               if (!e.is_selected())
+                  return false;
+               r = e.key(ictx, k);
+               return true;
+            }
+         );
+         if (found)
+            return r;
+      }
       return basic_popup_element::key(ctx, k);
    }
 

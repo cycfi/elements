@@ -17,6 +17,7 @@ set(elements_test_sources
    lib/view_refresh_test.cpp
    lib/view_timer_test.cpp
    lib/kept_picture_test.cpp
+   lib/view_canvas_test.cpp
    lib/linux_host_test.cpp
    lib/submenu_test.cpp
    lib/menubar_test.cpp

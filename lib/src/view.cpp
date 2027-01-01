@@ -283,6 +283,56 @@ namespace cycfi::elements
 #endif
    }
 
+   namespace
+   {
+      // A canvas to measure with, for what is done outside a draw: one
+      // small offscreen image kept with the view (its _scratch), as making
+      // one costs far more than the work it is made for.
+      struct scratch
+      {
+         image                   img{1, 1};
+         offscreen_image         offscr{img};
+         artist::affine_transform initial;
+         bool                    busy = false;
+      };
+
+      // Call f with a canvas on the kept offscreen image. A call from
+      // within f, or one that finds the last canvas left its transform
+      // changed, gets an image of its own instead.
+      template <typename F>
+      void scratch_canvas(std::shared_ptr<void>& kept_, F&& f)
+      {
+         bool const fresh = !kept_;
+         if (fresh)
+            kept_ = std::make_shared<scratch>();
+
+         auto& kept = *static_cast<scratch*>(kept_.get());
+         if (!kept.busy)
+         {
+            canvas cnv{kept.offscr.context()};
+            if (fresh)
+               kept.initial = cnv.transform();
+            if (cnv.transform() == kept.initial)
+            {
+               kept.busy = true;
+               struct release
+               {
+                  ~release() { busy = false; }
+                  bool& busy;
+               };
+               release on_exit{kept.busy};
+               f(cnv);
+               return;
+            }
+         }
+
+         image img{1, 1};
+         offscreen_image offscr{img};
+         canvas cnv{offscr.context()};
+         f(cnv);
+      }
+   }
+
    view::view(extent size_)
     : base_view(size_)
     , _main_element(make_scaled_content())
@@ -330,19 +380,21 @@ namespace cycfi::elements
       if (_content.empty())
          return;
 
-      image img{1, 1};
-      offscreen_image offscr{img};
-      canvas cnv{offscr.context()};
-
-      // Update the limits and constrain the window size to the limits
-      basic_context bctx{*this, cnv};
-      auto limits_ = _main_element.limits(bctx);
-      if (limits_.min != _current_limits.min || limits_.max != _current_limits.max)
-      {
-         _current_limits = limits_;
-         if (on_change_limits)
-            on_change_limits(limits_);
-      }
+      scratch_canvas(_scratch,
+         [this](canvas& cnv)
+         {
+            // Update the limits and constrain the window size to the limits
+            basic_context bctx{*this, cnv};
+            auto limits_ = _main_element.limits(bctx);
+            if (limits_.min != _current_limits.min
+               || limits_.max != _current_limits.max)
+            {
+               _current_limits = limits_;
+               if (on_change_limits)
+                  on_change_limits(limits_);
+            }
+         }
+      );
    }
 
    void view::draw(canvas& cnv)
@@ -372,14 +424,16 @@ namespace cycfi::elements
    namespace
    {
       template <typename F, typename This>
-      void with_context_do(F f, This& self, rect _current_bounds)
+      void with_context_do(
+         F f, This& self, rect _current_bounds, std::shared_ptr<void>& kept)
       {
-         image img{1, 1};
-         offscreen_image offscr{img};
-         canvas cnv{offscr.context()};
-         context ctx {self, cnv, &self.main_element(), _current_bounds};
-
-         f(ctx, self.main_element());
+         scratch_canvas(kept,
+            [&](canvas& cnv)
+            {
+               context ctx{self, cnv, &self.main_element(), _current_bounds};
+               f(ctx, self.main_element());
+            }
+         );
       }
    }
 
@@ -405,7 +459,7 @@ namespace cycfi::elements
          {
             _main_element.hotkey(ctx, hotkey_test);
          },
-         *this, _current_bounds
+         *this, _current_bounds, _scratch
       );
    }
 
@@ -419,7 +473,7 @@ namespace cycfi::elements
 
       with_context_do(
          [](auto const& ctx, auto& _main_element) { _main_element.layout(ctx); },
-         *this, _current_bounds
+         *this, _current_bounds, _scratch
       );
 
       refresh();
@@ -435,7 +489,7 @@ namespace cycfi::elements
 
       with_context_do(
          [](auto const& ctx, auto& _main_element) { _main_element.layout(ctx); },
-         *this, _current_bounds
+         *this, _current_bounds, _scratch
       );
 
       refresh(element);
@@ -554,7 +608,7 @@ namespace cycfi::elements
          {
             _main_element.refresh_each(ctx, pending);
          },
-         *this, _current_bounds
+         *this, _current_bounds, _scratch
       );
    }
 
@@ -595,7 +649,7 @@ namespace cycfi::elements
                elements::relinquish_focus(_content, ctx);
             refresh(_main_element);
          },
-         *this, _current_bounds
+         *this, _current_bounds, _scratch
       );
 
       // A layer this click opens is added after it returns (see add), so
@@ -665,7 +719,7 @@ namespace cycfi::elements
          {
             _main_element.drag(ctx, btn);
          },
-         *this, _current_bounds
+         *this, _current_bounds, _scratch
       );
    }
 
@@ -680,7 +734,7 @@ namespace cycfi::elements
             if (!_main_element.cursor(ctx, p, status))
                set_cursor(cursor_type::arrow);
          },
-         *this, _current_bounds
+         *this, _current_bounds, _scratch
       );
    }
 
@@ -694,7 +748,7 @@ namespace cycfi::elements
          {
             _main_element.scroll(ctx, dir, p);
          },
-         *this, _current_bounds
+         *this, _current_bounds, _scratch
       );
       LOG_DEBUG(logger(log_cat::input),
          "scroll dir={},{} pos={},{}", dir.x, dir.y, p.x, p.y);
@@ -716,7 +770,7 @@ namespace cycfi::elements
                && (k.action == key_action::press || k.action == key_action::repeat))
                handled = _main_element.hotkey(ctx, k);
          },
-         *this, _current_bounds
+         *this, _current_bounds, _scratch
       );
       LOG_DEBUG(logger(log_cat::input),
          "key code={} action={} handled={}",
@@ -758,7 +812,7 @@ namespace cycfi::elements
          {
             handled = _main_element.text(ctx, info);
          },
-         *this, _current_bounds
+         *this, _current_bounds, _scratch
       );
       return handled;
    }
@@ -855,7 +909,7 @@ namespace cycfi::elements
                   }
                );
             },
-            *this, _current_bounds
+            *this, _current_bounds, _scratch
          );
       }
       _is_focus = false;
@@ -871,7 +925,7 @@ namespace cycfi::elements
          {
             _main_element.track_drop(ctx, info, status);
          },
-         *this, _current_bounds
+         *this, _current_bounds, _scratch
       );
    }
 
@@ -886,7 +940,7 @@ namespace cycfi::elements
          {
             handled = _main_element.drop(ctx, info);
          },
-         *this, _current_bounds
+         *this, _current_bounds, _scratch
       );
       return handled;
    }
@@ -989,7 +1043,7 @@ namespace cycfi::elements
          {
             _main_element.in_context_do(ctx, e, f);
          },
-         *this, _current_bounds
+         *this, _current_bounds, _scratch
       );
    }
 }

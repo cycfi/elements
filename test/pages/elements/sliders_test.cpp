@@ -8,7 +8,9 @@
    copy it to docs/modules/ROOT/images/elements/ to update the page.
 =============================================================================*/
 #include "test_support.hpp"
+#include <chrono>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace cycfi::elements;
@@ -217,7 +219,10 @@ TEST_CASE("sliders page: the wheel on two range sliders", "[sliders_page]")
    tv.view_.layout();
    tv.draw();
 
+   // Two gestures: a pause longer than 100 ms ends the first, which
+   // would otherwise stay with a.
    tv.view_.scroll({1, 0}, {60, 30});           // a's first thumb
+   std::this_thread::sleep_for(std::chrono::milliseconds{150});
    tv.view_.scroll({1, 0}, {160, 90});          // b's second thumb
    CHECK(a->value_first() != Approx(0.25));
    CHECK(a->value_second() == Approx(0.75));

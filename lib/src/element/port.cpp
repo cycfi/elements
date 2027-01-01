@@ -36,6 +36,9 @@ namespace cycfi::elements
 
    namespace
    {
+      // A wheel gesture goes on while its events come less than this apart.
+      constexpr auto scroll_gesture_gap = std::chrono::milliseconds{100};
+
       enum class port_kind { other, port, indirect };
 
       // Whether elements of e's type are ports, or stand for another
@@ -427,45 +430,48 @@ namespace cycfi::elements
       }
    }
 
+   // A wheel gesture is the scroller's, or its content's, by its first
+   // event: the scroller's if it can move along the event's main axis.
+   // It stays so, at the scroller's limit too, until the events stop for
+   // scroll_gesture_gap: a knob that comes under the pointer as the
+   // content moves is left, and a knob being turned is not scrolled away.
    bool scroller_base::scroll(context const& ctx, point dir, point p)
    {
       view_limits e_limits = _content;
-      bool redraw = false;
 
       // Only content larger than the port scrolls.
       double const overflow_x = e_limits.min.x - ctx.bounds.width();
       double const overflow_y = e_limits.min.y - ctx.bounds.height();
+      double const dx = (allow_hscroll() && overflow_x > 0)?
+         -dir.x / overflow_x : 0;
+      double const dy = (allow_vscroll() && overflow_y > 0)?
+         -dir.y / overflow_y : 0;
 
-      if (allow_hscroll() && overflow_x > 0)
+      auto can_move = [](double d, double align)
       {
-         double dx = -dir.x / overflow_x;
-         if ((dx > 0 && halign() < 1.0) || (dx < 0 && halign() > 0.0))
-         {
-            double alx = halign() + dx;
-            clamp(alx, 0.0, 1.0);
-            halign(alx);
-            redraw = true;
-         }
-      }
+         return (d > 0 && align < 1.0) || (d < 0 && align > 0.0);
+      };
+      bool const mx = can_move(dx, halign());
+      bool const my = can_move(dy, valign());
 
-      if (allow_vscroll() && overflow_y > 0)
-      {
-         double dy = -dir.y / overflow_y;
-         if ((dy > 0 && valign() < 1.0) || (dy < 0 && valign() > 0.0))
-         {
-            double aly = valign() + dy;
-            clamp(aly, 0.0, 1.0);
-            valign(aly);
-            redraw = true;
-         }
-      }
+      auto const now = std::chrono::steady_clock::now();
+      if (now - _scroll_time >= scroll_gesture_gap)
+         _scroll_self = std::abs(dir.y) >= std::abs(dir.x)? my : mx;
+      _scroll_time = now;
 
-      if (redraw)
+      if (!_scroll_self)
+         return port_element::scroll(ctx, dir, p);
+
+      if (mx)
+         halign(std::clamp(halign() + dx, 0.0, 1.0));
+      if (my)
+         valign(std::clamp(valign() + dy, 0.0, 1.0));
+      if (mx || my)
       {
          on_scroll(point(halign(), valign()));
          ctx.view.refresh(ctx);
       }
-      return port_element::scroll(ctx, dir, p) || redraw;
+      return true;
    }
 
    /**
@@ -692,7 +698,22 @@ namespace cycfi::elements
                dp.x = bounds.right-r.right;
          }
 
-         return scroll(ctx, dp, ctx.cursor_pos());
+         // Moved here, not through scroll(): that is the wheel's, and its
+         // gesture may be the content's.
+         view_limits e_limits = _content;
+         double const overflow_x = e_limits.min.x - ctx.bounds.width();
+         double const overflow_y = e_limits.min.y - ctx.bounds.height();
+         double const h = halign(), v = valign();
+         if (allow_hscroll() && overflow_x > 0)
+            halign(std::clamp(h - dp.x / overflow_x, 0.0, 1.0));
+         if (allow_vscroll() && overflow_y > 0)
+            valign(std::clamp(v - dp.y / overflow_y, 0.0, 1.0));
+         if (halign() != h || valign() != v)
+         {
+            on_scroll(point(halign(), valign()));
+            ctx.view.refresh(ctx);
+            return true;
+         }
       }
       return false;
    }

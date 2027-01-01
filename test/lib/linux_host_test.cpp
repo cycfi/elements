@@ -14,6 +14,7 @@
 #if defined(ELEMENTS_HOST_UI_LIBRARY_X11) || defined(ELEMENTS_HOST_UI_LIBRARY_WAYLAND)
 
 #include <chrono>
+#include <memory>
 #include <thread>
 #include <vector>
 
@@ -180,6 +181,50 @@ TEST_CASE("x11: refreshes in one turn of the loop draw once", "[x11_repaint]")
    // Nothing more was asked for: nothing more is drawn.
    turn();
    CHECK(c->draws == 1);
+}
+#endif
+
+#if defined(ELEMENTS_HOST_UI_LIBRARY_WAYLAND)
+namespace
+{
+   // A view that knows when it has the keyboard focus.
+   struct focus_view : view
+   {
+      using view::view;
+
+      void begin_focus() override
+      {
+         view::begin_focus();
+         focused = true;
+      }
+
+      bool focused = false;
+   };
+}
+
+// The compositor may tell of a focus lost after the view that had it is
+// gone: here, when another window takes the focus. Only where windows get
+// the keyboard focus (not on a headless compositor) is there anything to
+// check.
+TEST_CASE("wayland: a view gone with the focus is not told it lost it"
+   , "[host_events]")
+{
+   // On the heap, so that the view's memory is let go with it.
+   window first{"", window::standard, rect{20, 20, 220, 220}};
+   auto gone = std::make_unique<focus_view>(first);
+   gone->content(std::make_shared<counter>());
+   turn_until([&] { return gone->focused; });
+   bool const focused = gone->focused;
+   gone.reset();
+
+   window second{"", window::standard, rect{40, 40, 240, 240}};
+   focus_view other(second);
+   other.content(std::make_shared<counter>());
+   turn_until([&] { return other.focused; });
+
+   if (!focused)
+      WARN("no window got the keyboard focus: nothing was checked");
+   SUCCEED();
 }
 #endif
 

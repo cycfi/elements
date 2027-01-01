@@ -1291,7 +1291,15 @@ namespace cycfi::elements
 
    base_view::~base_view()
    {
-      plat().views.erase(_view->surface);
+      // The compositor may tell of a focus lost after this view is gone.
+      auto& p = plat();
+      p.views.erase(_view->surface);
+      for (auto* v : {&p.pointer_focus, &p.keyboard_focus
+        , &p.text_input_view, &p.dnd_view})
+      {
+         if (*v == this)
+            *v = nullptr;
+      }
 #if defined(ARTIST_CAIRO)
       destroy_buffer(_view->bufs[0]);
       destroy_buffer(_view->bufs[1]);

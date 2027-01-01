@@ -710,3 +710,59 @@ TEST_CASE("submenu: the wheel scrolls a menu while its submenu is open", "[subme
    CHECK(f.sc->valign() > 0);
    CHECK(f.layers() == base + 1);            // no longer beside its item
 }
+
+TEST_CASE("submenu: a click in a scrolled list of a menu leaves the list", "[submenu]")
+{
+   // As Ascend's plugin menu: two items, a list that scrolls, another
+   // item. The menu's focus starts on the first item, not in the list.
+   test_view tv{extent{400, 300}};
+#if defined(ELEMENTS_HOST_UI_LIBRARY_HEADLESS)
+   headless::open(tv.view_);
+#endif
+   auto& v = tv.view_;
+   auto title = share(menu_item("Slot"));
+   vector_composite<vtile_element> list;
+   std::vector<item_ptr> makers;
+   for (int i = 0; i != 72; ++i)
+   {
+      auto m = share(menu_item("Maker " + std::to_string(i)));
+      m->menu(hsize(100, layer(vtile(menu_item("Plugin")), panel{})));
+      makers.push_back(m);
+      list.push_back(share(hold(m)));
+   }
+   auto sc = share(vscroller(htile(list, hsize(4, box(colors::black)))));
+   title->menu(hsize(150, layer(
+      vtile(
+         menu_item("FX 1"), menu_item("FX 2"), vsize(150, hold(sc))
+       , menu_item("Rescan Plugins")
+      )
+    , panel{})));
+   v.content(align_left_top(hmin(hold(title))), box(colors::black));
+   v.layout();
+   tv.draw();
+
+   auto const base = v.layers().size();
+   click(v, center(bounds_of(v, *title)));
+   REQUIRE(v.layers().size() == base + 1);
+
+   // Scroll the list, then click a maker in view without pointing first.
+   auto const list_bounds = bounds_of(v, *sc);
+   v.scroll({0, -300}, center(list_bounds));
+   wait(v);
+   tv.draw();
+   auto const scrolled = sc->valign();
+   REQUIRE(scrolled > 0);
+
+   item_ptr m;
+   for (auto& x : makers)
+   {
+      if (bounds_of(v, *x).includes(center(list_bounds)))
+         m = x;
+   }
+   REQUIRE(m);
+   auto const before = bounds_of(v, *m);
+   click(v, center(before));
+   CHECK(v.layers().size() == base + 2);     // its submenu
+   CHECK(sc->valign() == scrolled);
+   CHECK(bounds_of(v, *m) == before);
+}

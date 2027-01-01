@@ -679,22 +679,24 @@ namespace cycfi::elements
 
       if (!bounds.includes(r))
       {
-         // r is not in view, we need to scroll
+         // r is not in view, we need to scroll. Not along an axis where r
+         // reaches both edges, as a focused part larger than the view
+         // does: it is as much in view as it can be.
          point dp;
 
          if (allow_vscroll())
          {
-            if (r.top < bounds.top)
+            if (r.top < bounds.top && r.bottom < bounds.bottom)
                dp.y = bounds.top-r.top;
-            else if (r.bottom > bounds.bottom)
+            else if (r.bottom > bounds.bottom && r.top > bounds.top)
                dp.y = bounds.bottom-r.bottom;
          }
 
          if (allow_hscroll())
          {
-            if (r.left < bounds.left)
+            if (r.left < bounds.left && r.right < bounds.right)
                dp.x = bounds.left-r.left;
-            else if (r.right > bounds.right)
+            else if (r.right > bounds.right && r.left > bounds.left)
                dp.x = bounds.right-r.right;
          }
 

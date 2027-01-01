@@ -314,3 +314,44 @@ TEST_CASE("scroller: scrolling into view right after a gesture the knob took"
    CHECK(sc->valign() > 0);
    CHECK(d->value() == turned);
 }
+
+namespace
+{
+   // A leaf that takes the focus, and the click.
+   struct focusable : element
+   {
+      focusable(point s) : size{s} {}
+      view_limits limits(basic_context const&) const override
+      {
+         return {size, size};
+      }
+      bool wants_focus() const override { return true; }
+      bool wants_control() const override { return true; }
+      bool click(context const&, mouse_button) override { return true; }
+      point size;
+   };
+}
+
+TEST_CASE("scroller: a click inside leaves an outer scroller", "[scroller]")
+{
+   // As Ascend's console: a vertical scroller over a row whose first part
+   // scrolls across, 300 tall in 100. Scrolled to the bottom, a click on
+   // the inner part gives it the focus, and brings it into view. Taller
+   // than the view, it fills it already: the outer one stays put.
+   test_view tv{extent{100, 100}, 1};
+#if defined(ELEMENTS_HOST_UI_LIBRARY_HEADLESS)
+   headless::open(tv.view_);
+#endif
+   auto outer = share(vscroller(htile(
+      hscroller(htile(focusable{{200, 300}}, focusable{{200, 300}}))
+    , focusable{{20, 300}}
+   )));
+   tv.view_.content(hold(outer));
+   tv.view_.layout();
+   outer->valign(1);
+   tv.draw();
+
+   tv.view_.click(left({30, 50}, true));
+   tv.view_.click(left({30, 50}, false));
+   CHECK(outer->valign() == 1);
+}

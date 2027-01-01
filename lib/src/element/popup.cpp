@@ -4,8 +4,11 @@
    Distributed under the MIT License [ https://opensource.org/licenses/MIT ]
 =============================================================================*/
 #include <elements/element/menu.hpp>
+#include <elements/element/port.hpp>
 #include <infra/support.hpp>
+#include <algorithm>
 #include <utility>
+#include <vector>
 
 namespace cycfi::elements
 {
@@ -76,6 +79,105 @@ namespace cycfi::elements
       if (r && _submenu)
          _submenu->close(ctx.view);
       return r;
+   }
+
+   namespace
+   {
+      // Calls f(ctx, item) on each menu item in e, in order and down
+      // through composites, with the context the item has in the view,
+      // until f returns true. An item's submenu is not part of e.
+      template <typename F>
+      bool for_each_item(context const& ctx, element& e, F&& f)
+      {
+         if (auto* item = dynamic_cast<basic_menu_item_element*>(&e))
+            return f(ctx, *item);
+
+         if (auto* c = dynamic_cast<composite_base*>(&e))
+         {
+            for (std::size_t i = 0; i != c->size(); ++i)
+            {
+               context cctx{ctx, &c->at(i), c->bounds_of(ctx, i)};
+               if (for_each_item(cctx, c->at(i), f))
+                  return true;
+            }
+            return false;
+         }
+
+         if (auto* p = dynamic_cast<proxy_base*>(&e))
+         {
+            context sctx{ctx, &p->subject(), ctx.bounds};
+            p->prepare_subject(sctx);
+            bool const r = for_each_item(sctx, p->subject(), f);
+            p->restore_subject(sctx);
+            return r;
+         }
+
+         if (auto* i = dynamic_cast<indirect_base*>(&e))
+            return for_each_item(ctx, i->get(), f);
+
+         return false;
+      }
+   }
+
+   namespace
+   {
+      using menu_item = basic_menu_item_element;
+
+      // Selects the next enabled item of the menu, or with none selected
+      // the first or the last, and scrolls it into view. At either end
+      // the selection stays.
+      bool move_selection(context const& ctx, element& menu, bool down)
+      {
+         std::vector<menu_item*> items;
+         for_each_item(ctx, menu,
+            [&](context const&, menu_item& e)
+            {
+               items.push_back(&e);
+               return false;
+            }
+         );
+
+         auto const n = int(items.size());
+         auto const at = int(std::find_if(items.begin(), items.end(),
+            [](menu_item* e) { return e->is_selected(); }) - items.begin());
+         int const step = down? 1 : -1;
+         int i = (at == n)? (down? 0 : n-1) : at + step;
+         while (i >= 0 && i < n && !items[i]->is_enabled())
+            i += step;
+         if (i < 0 || i >= n)
+            return true;
+
+         auto* next = items[i];
+         for (auto* e : items)
+         {
+            if (e != next)
+               e->select(false);
+         }
+         next->select(true);
+
+         for_each_item(ctx, menu,
+            [next](context const& ictx, menu_item& e)
+            {
+               if (&e != next)
+                  return false;
+               scrollable::find(ictx).scroll_into_view(ictx.bounds);
+               return true;
+            }
+         );
+         ctx.view.refresh(ctx);
+         return true;
+      }
+   }
+
+   // Up and Down move through all of the menu's items, into and out of a
+   // list that scrolls.
+   bool basic_popup_menu_element::key(context const& ctx, key_info k)
+   {
+      bool const press =
+         k.action == key_action::press || k.action == key_action::repeat;
+      if (press && (k.key == key_code::up || k.key == key_code::down))
+         return move_selection(ctx, *this, k.key == key_code::down);
+      return basic_popup_element::key(ctx, k);
    }
 
    void basic_popup_menu_element::close(view& view_)

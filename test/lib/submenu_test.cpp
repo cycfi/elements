@@ -766,3 +766,232 @@ TEST_CASE("submenu: a click in a scrolled list of a menu leaves the list", "[sub
    CHECK(sc->valign() == scrolled);
    CHECK(bounds_of(v, *m) == before);
 }
+
+namespace
+{
+   // Ascend's plugin menu: FX 1 and FX 2, a list of 72 makers that
+   // scrolls, a spacer, Rescan Plugins. Each maker has a submenu of two
+   // plugins.
+   struct nested_menu
+   {
+      nested_menu()
+       : tv{extent{400, 300}}
+      {
+#if defined(ELEMENTS_HOST_UI_LIBRARY_HEADLESS)
+         headless::open(tv.view_);
+#endif
+         title = share(menu_item("Slot"));
+         fx1 = share(menu_item("FX 1"));
+         fx2 = share(menu_item("FX 2"));
+         rescan = share(menu_item("Rescan Plugins"));
+         vector_composite<vtile_element> list;
+         for (int i = 0; i != 72; ++i)
+         {
+            auto m = share(menu_item("Maker " + std::to_string(i)));
+            auto a = share(menu_item("Plugin A"));
+            a->on_click = [this, i]{ picked = i; };
+            m->menu(hsize(100, layer(
+               vtile(hold(a), menu_item("Plugin B")), panel{})));
+            makers.push_back(m);
+            firsts.push_back(a);
+            list.push_back(share(hold(m)));
+         }
+         sc = share(vscroller(htile(list, hsize(4, box(colors::black)))));
+         title->menu(hsize(150, layer(
+            vtile(
+               hold(fx1), hold(fx2), vsize(150, hold(sc))
+             , menu_item_spacer(), hold(rescan)
+            )
+          , panel{})));
+         tv.view_.content(
+            align_left_top(hmin(hold(title))), box(colors::black));
+         tv.view_.layout();
+         tv.draw();
+         base = layers();
+         click(tv.view_, center(bounds_of(tv.view_, *title)));
+      }
+
+      std::size_t layers() { return tv.view_.layers().size(); }
+      bool open() { return layers() > base; }
+
+      bool press(key_code k)
+      {
+         bool r = tv.view_.key(key_info{k, key_action::press, 0});
+         wait(tv.view_);
+         tv.draw();
+         return r;
+      }
+
+      // The selected rows, by name: F1, F2, M<i>, R, and P<i> for a
+      // first plugin unless outer_only. A closed submenu may keep its
+      // selection: it is cleared when the submenu opens.
+      std::string selected(bool outer_only = false)
+      {
+         std::string s;
+         auto add = [&](std::string n) { s += (s.empty()? "" : " ") + n; };
+         if (fx1->is_selected()) add("F1");
+         if (fx2->is_selected()) add("F2");
+         for (std::size_t i = 0; i != makers.size(); ++i)
+            if (makers[i]->is_selected()) add("M" + std::to_string(i));
+         for (std::size_t i = 0; !outer_only && i != firsts.size(); ++i)
+            if (firsts[i]->is_selected()) add("P" + std::to_string(i));
+         if (rescan->is_selected()) add("R");
+         return s;
+      }
+
+      rect list_bounds() { return bounds_of(tv.view_, *sc); }
+      rect row(int i) { return bounds_of(tv.view_, *makers[i]); }
+
+      test_view tv;
+      std::size_t base = 0;
+      item_ptr title, fx1, fx2, rescan;
+      std::vector<item_ptr> makers, firsts;
+      std::shared_ptr<scroller_base> sc;
+      int picked = -1;
+   };
+}
+
+TEST_CASE("menu keys: down from FX 2 into the list, and up out of it", "[menu_keys]")
+{
+   nested_menu m;
+   REQUIRE(m.open());
+   m.press(key_code::down);
+   CHECK(m.selected() == "F1");
+   m.press(key_code::down);
+   CHECK(m.selected() == "F2");
+   m.press(key_code::down);
+   CHECK(m.selected() == "M0");
+   m.press(key_code::up);
+   CHECK(m.selected() == "F2");
+}
+
+TEST_CASE("menu keys: up from Rescan into the list's end, and down out of it", "[menu_keys]")
+{
+   nested_menu m;
+   REQUIRE(m.open());
+   m.press(key_code::up);                    // from nothing: the last row
+   CHECK(m.selected() == "R");
+   m.press(key_code::up);                    // over the spacer
+   CHECK(m.selected() == "M71");
+   CHECK(m.row(71).bottom <= m.list_bounds().bottom + 0.5);
+   m.press(key_code::down);
+   CHECK(m.selected() == "R");
+}
+
+// Into the list by the mouse: a click on a maker opens its submenu,
+// and Escape closes it, leaving the maker selected and the keys in the
+// list.
+static void enter_list(nested_menu& m, int i)
+{
+   click(m.tv.view_, center(m.row(i)));
+   REQUIRE(m.layers() == m.base + 2);
+   m.press(key_code::escape);
+   REQUIRE(m.layers() == m.base + 1);
+   REQUIRE(m.selected() == "M" + std::to_string(i));
+}
+
+TEST_CASE("menu keys: a row reached by key scrolls into view, no more than it needs", "[menu_keys]")
+{
+   nested_menu m;
+   REQUIRE(m.open());
+   auto const lb = m.list_bounds();
+   int i = 0;
+   while (m.row(i + 1).bottom <= lb.bottom)
+      ++i;
+   // Maker i is the last wholly in view. Down goes to i + 1, below it.
+   enter_list(m, i);
+   m.press(key_code::down);
+   CHECK(m.selected() == "M" + std::to_string(i + 1));
+   CHECK(m.row(i + 1).bottom == Approx(lb.bottom).margin(0.5));
+   CHECK(m.row(i).bottom == Approx(m.row(i + 1).top).margin(0.5));
+   m.press(key_code::up);
+   CHECK(m.selected() == "M" + std::to_string(i));
+   CHECK(m.row(i + 1).bottom == Approx(lb.bottom).margin(0.5));   // no move
+}
+
+TEST_CASE("menu keys: after the wheel, from the selected row", "[menu_keys]")
+{
+   nested_menu m;
+   REQUIRE(m.open());
+   enter_list(m, 0);
+   m.tv.view_.scroll({0, -300}, center(m.list_bounds()));
+   wait(m.tv.view_);
+   m.tv.draw();
+   REQUIRE(m.sc->valign() > 0);
+   m.press(key_code::down);
+   CHECK(m.selected() == "M1");
+   CHECK(m.row(1).top >= m.list_bounds().top - 0.5);   // back in view
+}
+
+TEST_CASE("menu keys: after the pointer chose another row, from that row", "[menu_keys]")
+{
+   nested_menu m;
+   REQUIRE(m.open());
+   enter_list(m, 0);
+   point_at(m.tv.view_, center(m.row(5)));
+   CHECK(m.selected() == "M5");
+   CHECK(m.layers() == m.base + 2);          // its submenu
+   m.press(key_code::escape);
+   CHECK(m.layers() == m.base + 1);
+   m.press(key_code::down);
+   CHECK(m.selected() == "M6");
+   CHECK(m.open());
+}
+
+TEST_CASE("menu keys: escape closes the menu, and only the menu", "[menu_keys]")
+{
+   nested_menu m;
+   REQUIRE(m.open());
+   m.press(key_code::down);
+   CHECK(m.press(key_code::escape));         // taken: not the window's
+   CHECK(!m.open());
+   CHECK(m.tv.view_.layers().size() == m.base);
+}
+
+// The same keys in a menu that is only the scrolled list (B13's), where
+// the focused row and the selected one share a composite.
+TEST_CASE("menu keys, one list: down scrolls a row into view, no more", "[menu_keys]")
+{
+   long_menu_fixture f;
+   auto& v = f.tv.view_;
+   click(v, center(bounds_of(v, *f.title)));
+   auto press = [&](key_code k)
+   {
+      v.key(key_info{k, key_action::press, 0});
+      wait(v);
+      f.tv.draw();
+   };
+   auto const lb = bounds_of(v, *f.sc);
+   press(key_code::down);
+   REQUIRE(f.makers[0]->is_selected());
+   int i = 0;
+   while (bounds_of(v, *f.makers[i + 1]).bottom <= lb.bottom)
+   {
+      press(key_code::down);
+      ++i;
+   }
+   REQUIRE(f.makers[i]->is_selected());
+   CHECK(f.sc->valign() == 0);
+   press(key_code::down);
+   CHECK(f.makers[i + 1]->is_selected());
+   CHECK(bounds_of(v, *f.makers[i + 1]).bottom
+      == Approx(lb.bottom).margin(0.5));
+   press(key_code::up);
+   CHECK(f.makers[i]->is_selected());
+   CHECK(bounds_of(v, *f.makers[i + 1]).bottom
+      == Approx(lb.bottom).margin(0.5));
+
+   // Right opens its submenu, Left comes back, the list stays.
+   auto const at = f.sc->valign();
+   auto const base = v.layers().size();
+   press(key_code::right);
+   CHECK(v.layers().size() == base + 1);
+   press(key_code::left);
+   CHECK(v.layers().size() == base);
+   CHECK(f.makers[i]->is_selected());
+   CHECK(f.sc->valign() == at);
+
+   // Return opens it too.
+   press(key_code::enter);
+   CHECK(v.layers().size() == base + 1);
+}

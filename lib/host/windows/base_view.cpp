@@ -236,6 +236,10 @@ namespace cycfi::elements
 #elif defined(ARTIST_DIRECT2D)
          // Device-dependent, so it is dropped and rebuilt on device loss.
          ID2D1HwndRenderTarget*     _target = nullptr;
+
+         // What every canvas on the target is made on. It lasts as long as
+         // the target, so the device objects it keeps last between paints.
+         cycfi::artist::d2d::context _context;
 #endif
       };
 
@@ -539,6 +543,7 @@ namespace cycfi::elements
                   d2d::get_factory().CreateHwndRenderTarget(
                      props, D2D1::HwndRenderTargetProperties(hwnd, px, present),
                      &info->_target);
+                  info->_context.target(info->_target);
                }
             }
 
@@ -570,8 +575,7 @@ namespace cycfi::elements
 
                auto _perf_t0 = std::chrono::steady_clock::now();
                {
-                  d2d::context ctx{info->_target};
-                  auto cnv = canvas{&ctx};
+                  auto cnv = canvas{&info->_context};
                   draw_dirty(cnv);
                }
                info->_target->Flush();
@@ -589,7 +593,10 @@ namespace cycfi::elements
                // Device loss: drop the device-dependent target. The next
                // WM_PAINT recreates it and redraws from scratch.
                if (hr == D2DERR_RECREATE_TARGET)
+               {
+                  info->_context.target(nullptr);
                   d2d::release(info->_target);
+               }
 
                cycfi::elements::perf::record(_perf_ms);
             }
@@ -1180,7 +1187,10 @@ namespace cycfi::elements
       }
 #elif defined(ARTIST_DIRECT2D)
       if (info)
+      {
+         info->_context.target(nullptr);
          cycfi::artist::d2d::release(info->_target);
+      }
 #endif
       delete info;
       DestroyWindow(_view);

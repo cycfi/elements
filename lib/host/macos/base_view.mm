@@ -29,6 +29,7 @@
 # import <QuartzCore/CAMetalLayer.h>
 # include <SkColorSpace.h>
 # include <SkImage.h>
+# include <SkPaint.h>
 # include <SkSurface.h>
 # include <SkCanvas.h>
 # include <ganesh/GrDirectContext.h>
@@ -451,6 +452,9 @@ namespace
    id<MTLCommandQueue>              _queue;
    CAMetalLayer*                    _metal_layer;
    sk_sp<GrDirectContext>           _gr_context;
+   sk_sp<SkSurface>                 _kept;         // see draw_kept
+   float                            _kept_scale;
+   std::vector<SkRect>              _refreshed;    // see refreshed
    NSScreen*                        _last_screen;
 #else
    NSBitmapImageRep*                _perf_rep;
@@ -568,6 +572,7 @@ namespace
    _task = nil;
    _view = nullptr;
 #if defined(ARTIST_SKIA)
+   _kept.reset();
    _gr_context.reset();
 #endif
 }
@@ -733,6 +738,7 @@ namespace
 #if defined(ARTIST_SKIA)
 - (void) applicationWillTerminate : (NSNotification*) notification
 {
+   _kept.reset();
    if (_gr_context)
    {
       _gr_context->releaseResourcesAndAbandonContext();
@@ -764,6 +770,7 @@ namespace
 {
    _view = nullptr;
 #if defined(ARTIST_SKIA)
+   _kept.reset();
    if (_gr_context)
    {
       _gr_context->releaseResourcesAndAbandonContext();
@@ -797,6 +804,130 @@ namespace
 {
    return YES;
 }
+
+#if defined(ARTIST_SKIA)
+// An area the view asked to refresh. AppKit hands drawRect: one rectangle
+// around all of them, which for a few small areas far apart (the meters of
+// a console) is most of the view. They are kept here, apart, for the next
+// paint. More than max_refreshed of them are not worth a walk of the view
+// each, and become one area around them all.
+- (void) refreshed : (NSRect) r
+{
+   constexpr std::size_t max_refreshed = 32;
+
+   auto const area = SkRect::MakeXYWH(
+      r.origin.x, r.origin.y, r.size.width, r.size.height);
+   for (auto const& held : _refreshed)
+   {
+      if (held.contains(area))
+         return;
+   }
+   if (_refreshed.size() < max_refreshed)
+   {
+      _refreshed.push_back(area);
+      return;
+   }
+   for (std::size_t i = 1; i != _refreshed.size(); ++i)
+      _refreshed[0].join(_refreshed[i]);
+   _refreshed[0].join(area);
+   _refreshed.resize(1);
+}
+
+// The areas a paint draws, widened to whole pixels so that their clips
+// have hard edges: an antialiased edge would blend the new drawing with
+// the old along it. They are the areas the view asked to refresh when
+// AppKit's rectangle is no more than what surrounds those; otherwise AppKit
+// wants something drawn that the view did not ask for, and its rectangle
+// is drawn, with any refreshed area outside it.
+- (std::vector<SkRect>) areas_to_draw : (NSRect) dirty
+{
+   auto const asked = SkRect::MakeXYWH(
+      dirty.origin.x, dirty.origin.y, dirty.size.width, dirty.size.height);
+   SkRect around = SkRect::MakeEmpty();
+   for (auto const& area : _refreshed)
+      around.join(area);
+
+   std::vector<SkRect> areas;
+   if (!_refreshed.empty() && around.makeOutset(1, 1).contains(asked))
+   {
+      areas = _refreshed;
+   }
+   else
+   {
+      areas.push_back(asked);
+      for (auto const& area : _refreshed)
+      {
+         if (!asked.contains(area))
+            areas.push_back(area);
+      }
+   }
+
+   for (auto& r : areas)
+   {
+      r.setLTRB(
+         std::floor(r.left() * _scale) / _scale
+       , std::floor(r.top() * _scale) / _scale
+       , std::ceil(r.right() * _scale) / _scale
+       , std::ceil(r.bottom() * _scale) / _scale
+      );
+   }
+   return areas;
+}
+
+// Each drawable of the Metal layer is another texture, holding an older
+// picture or none, so drawing only the dirty areas into it would leave the
+// rest wrong. They are drawn into a picture of the view that is kept
+// between paints instead, and each paint copies all of it to the drawable:
+// a paint then costs what its dirty areas hold, not the whole view.
+//
+// Each dirty area (see areas_to_draw) is cleared, clipped to and drawn on
+// its own, and the view culls what lies outside the clip.
+//
+// Returns false, with nothing drawn, when there is no picture to keep
+// (it could not be made, or a benchmark is timing whole frames).
+- (bool) draw_kept : (SkSurface*) target : (NSRect) dirty
+{
+   if (cycfi::elements::perf::enabled())
+      return false;
+
+   int const w = target->width();
+   int const h = target->height();
+   std::vector<SkRect> areas;
+
+   if (!_kept || _kept->width() != w || _kept->height() != h
+      || _kept_scale != _scale)
+   {
+      _kept = target->makeSurface(w, h);
+      _kept_scale = _scale;
+      if (!_kept)
+         return false;
+      areas.push_back(SkRect::MakeWH(w / _scale, h / _scale));
+   }
+   else
+   {
+      areas = [self areas_to_draw : dirty];
+   }
+   _refreshed.clear();
+
+   SkCanvas* kept_canvas = _kept->getCanvas();
+   kept_canvas->save();
+   kept_canvas->scale(_scale, _scale);
+   auto cnv = canvas{kept_canvas};
+   for (auto const& area : areas)
+   {
+      auto state = cnv.new_state();
+      kept_canvas->clipRect(area, false);
+      kept_canvas->clear(SK_ColorTRANSPARENT);
+      _view->draw(cnv);
+   }
+   kept_canvas->restore();
+
+   SkPaint copy;
+   copy.setBlendMode(SkBlendMode::kSrc);
+   _kept->draw(target->getCanvas(), 0, 0, SkSamplingOptions(), &copy);
+   return true;
+}
+#endif
 
 - (void) drawRect : (NSRect)dirty
 {
@@ -850,12 +981,15 @@ namespace
       if (surface)
       {
          auto _perf_t0 = std::chrono::steady_clock::now();
-         SkCanvas* gpu_canvas = surface->getCanvas();
-         gpu_canvas->save();
-         gpu_canvas->scale(_scale, _scale);
-         auto cnv = canvas{gpu_canvas};
-         _view->draw(cnv);
-         gpu_canvas->restore();
+         if (![self draw_kept : surface.get() : dirty])
+         {
+            SkCanvas* gpu_canvas = surface->getCanvas();
+            gpu_canvas->save();
+            gpu_canvas->scale(_scale, _scale);
+            auto cnv = canvas{gpu_canvas};
+            _view->draw(cnv);
+            gpu_canvas->restore();
+         }
 
          _gr_context->flushAndSubmit(surface.get(),
             cycfi::elements::perf::enabled()? GrSyncCpu::kYes : GrSyncCpu::kNo);
@@ -1546,9 +1680,12 @@ namespace cycfi::elements
 
    void base_view::refresh(rect area)
    {
-      [get_mac_view(host()) setNeedsDisplayInRect
-         : CGRectMake(area.left, area.top, area.width(), area.height())
-      ];
+      auto const r = CGRectMake(
+         area.left, area.top, area.width(), area.height());
+#if defined(ARTIST_SKIA)
+      [get_mac_view(host()) refreshed : r];
+#endif
+      [get_mac_view(host()) setNeedsDisplayInRect : r];
    }
 
    void base_view::accept_drop_types(mime_types const& types)

@@ -172,6 +172,39 @@ TEST_CASE("marks page: a log decade's minor ticks start at 2", "[marks_page]")
    CHECK(pixel_at(img, 106, 2).r == 0);   // and it does not reach the edge
 }
 
+TEST_CASE("marks page: the 0 dB tick is longer and heavier", "[marks_page]")
+{
+   // 0 dB is the fader's reference, so its tick spans the whole band while
+   // the other majors stop size/12 short of each end, and it is drawn
+   // thicker and brighter. On db_scale{-60, 10} over 200 pixels, 0 dB sits
+   // at y 50 and -10 dB at y 100.
+   float const size = 24;                 // the other majors are inset 2
+   cycfi::artist::image img{24, 200, 1};
+   {
+      offscreen_image offscr{img};
+      canvas cnv{offscr.context()};
+      cnv.fill_style(colors::black);
+      cnv.fill_rect(0, 0, 24, 200);
+      draw_slider_marks_db(
+         cnv, rect{0, 0, 24, 200}, size, db_scale{-60, 10}, colors::white);
+   }
+
+   // Only the 0 dB tick reaches the edge columns.
+   CHECK(ink_at(img, 0, 50).r > 0);
+   CHECK(ink_at(img, 23, 50).r > 0);
+   CHECK(ink_at(img, 0, 100).r == 0);
+   CHECK(ink_at(img, 23, 100).r == 0);
+
+   // It is thicker: it still inks a row 1.25 pixels off its centre, where
+   // a major tick 1.5 wide leaves nothing.
+   CHECK(pixel_at(img, 12, 51).r > 0);
+   CHECK(pixel_at(img, 12, 48).r > 0);
+   CHECK(pixel_at(img, 12, 102).r == 0);
+
+   // And brighter, on the row it is centred on.
+   CHECK(pixel_at(img, 12, 50).r > pixel_at(img, 12, 100).r);
+}
+
 #endif // !ARTIST_RECORDING
 
 TEST_CASE("marks page: slider marks figure", "[marks_page]")

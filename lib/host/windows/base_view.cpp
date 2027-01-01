@@ -245,17 +245,31 @@ namespace cycfi::elements
       // pixel format, a legacy context, then an upgrade to a core-profile 3.3
       // context via wglCreateContextAttribsARB when available. Mirrors
       // lib/artist/examples/host/windows/skia_app.cpp.
-      void make_gl_context(HWND hwnd, view_info* info)
+      //
+      // Where OpenGL cannot be had (no desktop, as over ssh, or no driver),
+      // the failure is reported to the error handler, what was made is let
+      // go, and the view stays empty. Nothing is thrown: an exception here
+      // would end the program, which for a plugin is its host.
+      bool make_gl_context(HWND hwnd, view_info* info)
       {
-         auto error = [](char const* msg)
+         auto error = [hwnd, info](char const* msg)
          {
             error_handler::get().on_render_error(error_id::graphics_context_failed, msg);
-            throw std::runtime_error(msg);
+            info->_ctx.reset();
+            info->_xface.reset();
+            wglMakeCurrent(nullptr, nullptr);
+            if (info->_gl_rc)
+               wglDeleteContext(info->_gl_rc);
+            info->_gl_rc = nullptr;
+            if (info->_gl_dc)
+               ReleaseDC(hwnd, info->_gl_dc);
+            info->_gl_dc = nullptr;
+            return false;
          };
 
          info->_gl_dc = GetDC(hwnd);
          if (!info->_gl_dc)
-            error("Error: GetDC failed.");
+            return error("Error: GetDC failed.");
 
          PIXELFORMATDESCRIPTOR pfd = {};
          pfd.nSize = sizeof(pfd);
@@ -270,11 +284,11 @@ namespace cycfi::elements
 
          int pf = ChoosePixelFormat(info->_gl_dc, &pfd);
          if (pf == 0 || !SetPixelFormat(info->_gl_dc, pf, &pfd))
-            error("Error: SetPixelFormat failed.");
+            return error("Error: SetPixelFormat failed.");
 
          HGLRC legacy = wglCreateContext(info->_gl_dc);
          if (!legacy)
-            error("Error: wglCreateContext failed.");
+            return error("Error: wglCreateContext failed.");
          wglMakeCurrent(info->_gl_dc, legacy);
 
          auto wglCreateContextAttribsARB =
@@ -312,9 +326,9 @@ namespace cycfi::elements
          }
 
          if (info->_xface = GrGLMakeNativeInterface(); info->_xface == nullptr)
-            error("Error: GrGLMakeNativeInterface failed.");
+            return error("Error: GrGLMakeNativeInterface failed.");
          if (info->_ctx = GrDirectContexts::MakeGL(info->_xface); info->_ctx == nullptr)
-            error("Error: GrDirectContexts::MakeGL failed.");
+            return error("Error: GrDirectContexts::MakeGL failed.");
 
          if (std::getenv("ELEMENTS_GL_INFO"))
          {
@@ -326,6 +340,7 @@ namespace cycfi::elements
             std::fprintf(stderr, "[gl] renderer=%s | vendor=%s | version=%s\n",
                s(GL_RENDERER), s(GL_VENDOR), s(GL_VERSION));
          }
+         return true;
       }
 #endif // ARTIST_SKIA
 
@@ -409,7 +424,8 @@ namespace cycfi::elements
             int w = int(cr.right - cr.left);
             int h = int(cr.bottom - cr.top);
 
-            wglMakeCurrent(info->_gl_dc, info->_gl_rc);
+            if (info->_gl_rc)
+               wglMakeCurrent(info->_gl_dc, info->_gl_rc);
 
             if (info->_surface_w != w || info->_surface_h != h)
             {
@@ -417,7 +433,7 @@ namespace cycfi::elements
                info->_surface_w = w;
                info->_surface_h = h;
             }
-            if (!info->_surface && w > 0 && h > 0)
+            if (!info->_surface && info->_ctx && w > 0 && h > 0)
             {
                GrGLint buffer = 0;
                glGetIntegerv(GL_FRAMEBUFFER_BINDING, &buffer);

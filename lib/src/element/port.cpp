@@ -9,6 +9,8 @@
 #include <elements/support/theme.hpp>
 #include <algorithm>
 #include <cmath>
+#include <typeinfo>
+#include <unordered_map>
 
 namespace cycfi::elements
 {
@@ -32,6 +34,52 @@ namespace cycfi::elements
       proxy_base::draw(ctx);
    }
 
+   namespace
+   {
+      enum class port_kind { other, port, indirect };
+
+      // Whether elements of e's type are ports, or stand for another
+      // element (an indirect). It is a property of the type, so each type
+      // is asked once: a dynamic_cast that fails searches the class
+      // hierarchy, and get_port_bounds asks this of every ancestor of
+      // every composite that a walk of the tree visits.
+      //
+      // The key is the address of the type's type_info, not a type_index:
+      // that one is hashed and compared by the type's name where the
+      // library has no other way (Microsoft's), and the name of an element
+      // built from others is long. A type that has more than one type_info
+      // (one to a module) is asked once for each.
+      port_kind port_kind_of(element const& e)
+      {
+         using type_ptr = std::type_info const*;
+         thread_local std::unordered_map<type_ptr, port_kind> kinds;
+
+         auto const [i, is_new] =
+            kinds.try_emplace(&typeid(e), port_kind::other);
+         if (is_new)
+         {
+            if (dynamic_cast<port_base const*>(&e))
+               i->second = port_kind::port;
+            else if (dynamic_cast<indirect_base const*>(&e))
+               i->second = port_kind::indirect;
+         }
+         return i->second;
+      }
+
+      // As find_element_impl<port_base*>: e, or the element it stands for.
+      bool is_port(element const* e)
+      {
+         while (e)
+         {
+            auto const kind = port_kind_of(*e);
+            if (kind != port_kind::indirect)
+               return kind == port_kind::port;
+            e = &dynamic_cast<indirect_base const&>(*e).get();
+         }
+         return false;
+      }
+   }
+
    /**
     * @brief
     *    Utility to find the bounds established by the innermost port given a
@@ -51,8 +99,11 @@ namespace cycfi::elements
     */
    rect get_port_bounds(context const& ctx)
    {
-      if (auto pctx = find_parent_context<port_base*>(ctx))
-         return pctx->bounds;
+      for (auto p = ctx.parent; p; p = p->parent)
+      {
+         if (is_port(p->element))
+            return p->bounds;
+      }
       return ctx.view_bounds();
    }
 

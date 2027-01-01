@@ -89,6 +89,35 @@ TEST_CASE("ports page: get_port_bounds", "[ports_page]")
    CHECK(c->port_bounds == rect{10, 10, 90, 90});
 }
 
+TEST_CASE("ports page: get_port_bounds as the tree changes", "[ports_page]")
+{
+   // The innermost port around an element, through elements that hold
+   // another: a holder given a port, and then what it held before, a
+   // proxy that is not a port.
+   auto c = share(content{{400, 300}});
+   std::shared_ptr<element> plain = share(margin({0, 0, 0, 0}, hold(c)));
+   std::shared_ptr<element> ported = share(port(hold(c)));
+   auto slot = share(hold_any(plain));
+   test_view tv{extent{100, 100}, 1};
+   auto whole = [&]
+   {
+      return rect{0, 0, tv.view_.size().x, tv.view_.size().y};
+   };
+
+   show(tv, share(margin({10, 10, 10, 10}, hold(slot))));
+   CHECK(c->port_bounds == whole());
+
+   *slot = ported;
+   tv.view_.layout();
+   tv.draw();
+   CHECK(c->port_bounds == whole().inset(10, 10));
+
+   *slot = plain;
+   tv.view_.layout();
+   tv.draw();
+   CHECK(c->port_bounds == whole());
+}
+
 TEST_CASE("ports page: scroller", "[ports_page]")
 {
    test_view tv{extent{100, 100}, 1};

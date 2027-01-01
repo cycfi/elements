@@ -226,6 +226,7 @@ namespace cycfi::elements
          sk_sp<const GrGLInterface> _xface;             // Skia GL interface
          sk_sp<GrDirectContext>     _ctx;               // Skia GL context
          sk_sp<SkSurface>           _surface;           // Skia surface
+         sk_sp<SkSurface>           _kept;              // the view's picture, between paints
          int                        _surface_w = 0;
          int                        _surface_h = 0;
 #elif defined(ARTIST_DIRECT2D)
@@ -429,6 +430,7 @@ namespace cycfi::elements
 
             if (info->_surface_w != w || info->_surface_h != h)
             {
+               info->_kept.reset();
                info->_surface.reset();
                info->_surface_w = w;
                info->_surface_h = h;
@@ -448,12 +450,24 @@ namespace cycfi::elements
             if (info->_surface)
             {
                auto _perf_t0 = std::chrono::steady_clock::now();
-               SkCanvas* gpu_canvas = info->_surface->getCanvas();
+               // SwapBuffers leaves the back buffer undefined, so drawing
+               // only the dirty areas into it would leave the rest of every
+               // other picture blank. They are drawn into a picture of the
+               // view that is kept instead, and each paint shows all of it.
+               if (!info->_kept || info->_kept->width() != w || info->_kept->height() != h)
+               {
+                  info->_kept = info->_surface->makeSurface(w, h);
+                  dirty.assign(1, rect{0, 0, float(w / scale), float(h / scale)});
+               }
+               auto& drawn = info->_kept? info->_kept : info->_surface;
+               SkCanvas* gpu_canvas = drawn->getCanvas();
                gpu_canvas->save();
                gpu_canvas->scale(scale, scale);
                auto cnv = canvas{gpu_canvas};
                draw_dirty(cnv);
                gpu_canvas->restore();
+               if (info->_kept)
+                  info->_kept->draw(info->_surface->getCanvas(), 0, 0);
                info->_ctx->flushAndSubmit(info->_surface.get(),
                   perf::enabled()? GrSyncCpu::kYes : GrSyncCpu::kNo);
                double _perf_ms = std::chrono::duration<double, std::milli>(
@@ -1135,6 +1149,7 @@ namespace cycfi::elements
          // this view's own first.
          if (info->_gl_dc && info->_gl_rc)
             wglMakeCurrent(info->_gl_dc, info->_gl_rc);
+         info->_kept.reset();
          info->_surface.reset();
          info->_ctx.reset();
          info->_xface.reset();

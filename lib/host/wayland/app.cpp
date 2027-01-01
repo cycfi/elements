@@ -7,7 +7,6 @@
 #include "wayland_host.hpp"
 
 #include <wayland-client.h>
-#include <poll.h>
 
 // Thin standalone event pump. All shared state + per-event handling live in
 // base_view.cpp (the self-contained core). Mirrors the X11/Windows hosts.
@@ -33,16 +32,14 @@ namespace cycfi::elements
 
       while (_running)
       {
-         // Standard Wayland prepare-read/poll/read loop, with a 1ms timeout so
-         // poll_views() (the asio io_context: deferred refresh, animation) runs
-         // even when no Wayland events arrive.
+         // Standard Wayland prepare-read/poll/read loop. The wait ends
+         // early when a view asks to be polled, so poll_views() (the asio
+         // io_context: deferred refresh, animation) runs then too.
          while (wl_display_prepare_read(d) != 0)
             wl_display_dispatch_pending(d);
          wl_display_flush(d);
 
-         pollfd pfd { fd, POLLIN, 0 };
-         int n = poll(&pfd, 1, 1);   // 1ms
-         if (n > 0 && (pfd.revents & POLLIN))
+         if (wait_events(fd))
             wl_display_read_events(d);
          else
             wl_display_cancel_read(d);

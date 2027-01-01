@@ -12,6 +12,7 @@
 #include "wayland_host.hpp"
 #include "../common/transfer.hpp"
 #include "../common/scroll_direction.hpp"
+#include <elements/host/wake_fd.hpp>
 
 #include <wayland-client.h>
 #include <libdecor.h>
@@ -169,6 +170,30 @@ namespace cycfi::elements
    {
       inline static host_view* get_host_view(base_view& v) { return v.host(); }
    };
+
+   namespace
+   {
+      // Readable when a view asked to be polled. See wait_events.
+      linux_host::wake_fd& views_wake()
+      {
+         static linux_host::wake_fd wake;
+         return wake;
+      }
+
+      int repeat_wait();   // see repeat_key
+   }
+
+   bool wait_events(int fd)
+   {
+      // The net under what is given to a view's io context directly is 60
+      // Hz, as on the Mac. A held key's repeat may come sooner.
+      pollfd pfd[2] = {{fd, POLLIN, 0}, {views_wake().fd(), POLLIN, 0}};
+      int const repeat = repeat_wait();
+      poll(pfd, 2, repeat < 0? 16 : std::min(16, repeat));
+      if (pfd[1].revents & POLLIN)
+         views_wake().clear();
+      return pfd[0].revents & POLLIN;
+   }
 
    ////////////////////////////////////////////////////////////////////////////
    // Platform (lazy singleton)
@@ -587,6 +612,18 @@ namespace cycfi::elements
          {
             p.repeat_keycode = 0;
          }
+      }
+
+      // How long the loop may wait, in milliseconds, before a held key is
+      // to repeat; -1 for no key held.
+      int repeat_wait()
+      {
+         auto& p = plat();
+         if (!p.repeat_keycode || p.repeat_rate <= 0)
+            return -1;
+         auto const left = std::chrono::ceil<std::chrono::milliseconds>(
+            p.repeat_next - std::chrono::steady_clock::now()).count();
+         return int(std::max<long long>(left, 0));
       }
 
       // Sends the held key again when its time comes: as a repeat, and its
@@ -1245,6 +1282,11 @@ namespace cycfi::elements
       wl_surface_add_listener(_view->surface, &surface_listener, this);
 
       bind_view(*h, this);
+   }
+
+   void base_view::poll_asap()
+   {
+      views_wake().wake();
    }
 
    base_view::~base_view()

@@ -304,6 +304,9 @@ target_sources(elements
 )
 
 target_include_directories(elements PUBLIC include)
+
+# What the hosts share and nothing outside the library sees.
+target_include_directories(elements PRIVATE host/common/include)
 target_compile_features(elements PUBLIC cxx_std_20)
 
 if(ELEMENTS_ENABLE_LTO)

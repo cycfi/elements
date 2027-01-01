@@ -7,7 +7,6 @@
 #include "x11_host.hpp"
 
 #include <X11/Xlib.h>
-#include <sys/select.h>
 
 // Thin standalone event pump. All per-event handling and shared state live in
 // base_view.cpp (the self-contained core), so this file knows nothing about
@@ -32,7 +31,6 @@ namespace cycfi::elements
       on_start();
       _running = true;
       Display* d = get_display();
-      int fd = ConnectionNumber(d);
 
       while (_running)
       {
@@ -46,14 +44,8 @@ namespace cycfi::elements
          // Drive each view's asio io_context (deferred refresh, animation).
          poll_views();
 
-         // Block up to ~1ms for the next event so polling stays at ~1kHz.
-         fd_set rd;
-         FD_ZERO(&rd);
-         FD_SET(fd, &rd);
-         timeval tv;
-         tv.tv_sec = 0;
-         tv.tv_usec = 1000;
-         select(fd + 1, &rd, nullptr, nullptr, &tv);
+         // Block until the next event, or a poll a view asked for.
+         wait_events();
       }
    }
 

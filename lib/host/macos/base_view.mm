@@ -15,6 +15,7 @@
 #include <dlfcn.h>
 #include <memory>
 #include <map>
+#include <atomic>
 #include <optional>
 #include <algorithm>
 #include <string>
@@ -438,7 +439,8 @@ namespace
 
 @interface ELEMENTS_VIEW_CLASS : NSView <NSTextInputClient>
 {
-   NSTimer*                         _task;
+   NSTimer*                         _task;         // see poll_asap
+   std::atomic<bool>                _poll_posted;  // a poll on its way
    NSTrackingArea*                  _tracking_area;
    NSWindow*                        _notified_window;
    NSMutableAttributedString*       _marked_text;
@@ -487,7 +489,7 @@ namespace
    _view = view_;
    _start = true;
    _task =
-      [NSTimer scheduledTimerWithTimeInterval : 0.001 // 1 millisecond quanta
+      [NSTimer scheduledTimerWithTimeInterval : 1.0 / 60 // see poll_asap
            target : self
          selector : @selector(on_tick:)
          userInfo : nil
@@ -496,6 +498,7 @@ namespace
 
    // The common modes include event tracking, so the timer, and with it
    // animation, keeps running while the window is resized or a menu is open.
+   // The main queue is served in them too.
    [[NSRunLoop currentRunLoop] addTimer : _task forMode : NSRunLoopCommonModes];
 
    _tracking_area = nil;
@@ -621,9 +624,36 @@ namespace
    return _scale;
 }
 
+// The view is polled when it asks to be, from any thread, through the
+// main queue: at most one poll is on its way. Left alone, the task timer
+// polls it 60 times a second, for what is given to the view's io context
+// without the view being told.
+- (void) poll
+{
+   if (_view)
+      _view->poll();
+}
+
 - (void) on_tick : (id) sender
 {
-   _view->poll();
+   [self poll];
+}
+
+- (void) poll_asap
+{
+   if (_poll_posted.exchange(true))
+      return;
+   __weak ElementsView* weak_self = self;
+   dispatch_async(dispatch_get_main_queue(),
+      ^{
+         ElementsView* self_ = weak_self;
+         if (self_)
+         {
+            self_->_poll_posted = false;
+            [self_ poll];
+         }
+      }
+   );
 }
 
 // The window notifications follow the window the view is in, which a view
@@ -1634,6 +1664,11 @@ namespace cycfi::elements
       if (parent_view)
          [parent_view addSubview : content];
       [get_mac_view(host()) attach_notifications];
+   }
+
+   void base_view::poll_asap()
+   {
+      [get_mac_view(host()) poll_asap];
    }
 
    base_view::~base_view()

@@ -14,6 +14,8 @@
 #include <infra/utf8_utils.hpp>
 #include "../common/transfer.hpp"
 #include "../common/scroll_direction.hpp"
+#include <elements/host/wake_fd.hpp>
+#include <glib-unix.h>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -148,6 +150,10 @@ namespace cycfi::elements
       guint                      _on_open_source = 0;
       guint                      _poll_source = 0;
       GtkWidget*                 _parent = nullptr;
+
+      // Readable when the view asked to be polled. See poll_asap.
+      linux_host::wake_fd        _wake;
+      guint                      _wake_source = 0;
 
       // make_view deferred until the app activates skips itself if the
       // view is gone by then.
@@ -707,6 +713,18 @@ namespace cycfi::elements
       return true;
    }
 
+   // Polls the view when it asked to be. Not before it has its widget:
+   // make_view starts its polling.
+   gboolean on_wake(gint /* fd */, GIOCondition, gpointer user_data)
+   {
+      auto& base_view = get(user_data);
+      auto* h = platform_access::get_host_view(base_view);
+      h->_wake.clear();
+      if (h->_widget)
+         base_view.poll();
+      return true;
+   }
+
    ////////////////////////////////////////////////////////////////////////////
    // Drag and drop: while the drag hovers, the payload names the types on
    // offer with no data; on the drop, each is asked for and the drop is
@@ -962,8 +980,10 @@ namespace cycfi::elements
       auto* host_view_h = view.host();
       host_view_h->_on_open_source = g_idle_add(fire_on_open, &view);
 
-      // Create 1ms timer
-      host_view_h->_poll_source = g_timeout_add(1, poll_function, &view);
+      // The view is polled when it asks to be (see on_wake), and, for
+      // what is given to its io context directly, at 60 Hz, as on the Mac.
+      host_view_h->_poll_source = g_timeout_add(16, poll_function, &view);
+      host_view_h->_wake.wake();
 
       host_view_h->_parent = parent;
       g_object_add_weak_pointer(G_OBJECT(parent)
@@ -1036,6 +1056,8 @@ namespace cycfi::elements
    base_view::base_view(host_view_handle h)
     : _view(h)
    {
+      _view->_wake_source = g_unix_fd_add(
+         _view->_wake.fd(), G_IO_IN, on_wake, this);
    }
 
    base_view::base_view(host_window_handle h)
@@ -1055,6 +1077,11 @@ namespace cycfi::elements
          on_window_activate(*h, make_view);
    }
 
+   void base_view::poll_asap()
+   {
+      _view->_wake.wake();
+   }
+
    base_view::~base_view()
    {
       if (host_view_under_cursor == _view)
@@ -1064,6 +1091,8 @@ namespace cycfi::elements
          g_source_remove(_view->_on_open_source);
       if (_view->_poll_source)
          g_source_remove(_view->_poll_source);
+      if (_view->_wake_source)
+         g_source_remove(_view->_wake_source);
 
       if (_view->_widget)
       {

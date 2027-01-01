@@ -37,6 +37,7 @@ namespace cycfi::elements
    // an external host loop (e.g. a plugin) in the windowless case.
    void dispatch_event(XEvent& ev);   // route one X event
    void poll_views();                 // drive each view's deferred io_context
+   void wait_events();                // until an event or a poll asked for
 }
 
 #endif

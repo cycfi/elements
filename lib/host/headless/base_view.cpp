@@ -70,6 +70,12 @@ namespace cycfi::elements
       h->view = this;
    }
 
+   // The view is polled by whoever drives the headless host, when it
+   // likes: it has no loop of its own to wake.
+   void base_view::poll_asap()
+   {
+   }
+
    base_view::~base_view()
    {
       detach_subviews();

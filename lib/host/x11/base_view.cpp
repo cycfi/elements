@@ -12,6 +12,7 @@
 #include "x11_host.hpp"
 #include "../common/transfer.hpp"
 #include "../common/scroll_direction.hpp"
+#include <elements/host/wake_fd.hpp>
 
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
@@ -43,6 +44,7 @@
 
 #include <limits.h>
 #include <unistd.h>
+#include <poll.h>
 #include <dlfcn.h>
 #include <locale.h>
 #include <memory>
@@ -281,6 +283,33 @@ namespace cycfi::elements
    }
 
    Display* get_display()        { return plat().display; }
+
+   namespace
+   {
+      // Readable when a view asked to be polled. See wait_events.
+      linux_host::wake_fd& views_wake()
+      {
+         static linux_host::wake_fd wake;
+         return wake;
+      }
+   }
+
+   void wait_events()
+   {
+      // Nothing waits if the display has events read in already. The net
+      // under what is given to a view's io context directly is 60 Hz, as
+      // on the Mac.
+      Display* d = get_display();
+      if (XEventsQueued(d, QueuedAfterFlush) != 0)
+         return;
+
+      pollfd pfd[2] = {
+         {ConnectionNumber(d), POLLIN, 0}, {views_wake().fd(), POLLIN, 0}
+      };
+      poll(pfd, 2, 16);
+      if (pfd[1].revents & POLLIN)
+         views_wake().clear();
+   }
    Atom     get_wm_delete_atom() { return plat().wm_delete; }
    XIM      get_xim()            { return plat().xim; }
 
@@ -1626,6 +1655,11 @@ namespace cycfi::elements
       open_view(this, _view);
       XMapWindow(d, _view->window);
       XFlush(d);
+   }
+
+   void base_view::poll_asap()
+   {
+      views_wake().wake();
    }
 
    base_view::~base_view()

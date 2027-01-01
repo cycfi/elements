@@ -451,6 +451,11 @@ namespace cycfi::elements
    private:
 
       friend class subview;
+      friend class view;
+
+      // Has the host call poll() as soon as it can, from any thread, with
+      // at most one call on its way: for view::post. Each host defines it.
+      void                 poll_asap();
 
       // Forgets its subviews when it goes, for the hosts that do not
       // detach them first (see detach_subviews).

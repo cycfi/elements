@@ -15,6 +15,7 @@ set(elements_test_sources
    # The library's own tests
    lib/draw_cull_test.cpp
    lib/view_refresh_test.cpp
+   lib/view_timer_test.cpp
    lib/kept_picture_test.cpp
    lib/linux_host_test.cpp
    lib/submenu_test.cpp

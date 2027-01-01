@@ -49,6 +49,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <atomic>
 #include <map>
 #include <vector>
 
@@ -202,6 +203,7 @@ namespace cycfi::elements
       constexpr unsigned IDT_TIMER1 = 100;
 
       constexpr UINT WM_ELEMENTS_ON_OPEN = WM_APP + 1;
+      constexpr UINT WM_ELEMENTS_POLL = WM_APP + 2;   // see poll_asap
       HCURSOR current_cursor = nullptr;
 
       struct view_info
@@ -219,6 +221,8 @@ namespace cycfi::elements
          double         _velocity = 0;
          point          _scroll_dir = {};
          key_map        _keys = {};
+
+         std::atomic<bool> _poll_posted = false; // see poll_asap
 
 #if defined(ARTIST_SKIA)
          HDC                        _gl_dc = nullptr;   // device context for GL
@@ -904,6 +908,11 @@ namespace cycfi::elements
                   info->_vptr->poll();
                break;
 
+            case WM_ELEMENTS_POLL:
+               info->_poll_posted = false;
+               info->_vptr->poll();
+               break;
+
             case WM_KEYDOWN:
             case WM_SYSKEYDOWN:
             case WM_KEYUP:
@@ -1099,7 +1108,10 @@ namespace cycfi::elements
          make_gl_context(hwnd, info);
 #endif
 
-         // Create 1ms timer
+         // The view is polled when it asks to be (see poll_asap), and, for
+         // what is given to its io context directly, by this timer too.
+         // Windows raises the 1 ms asked for to its minimum, and fires it
+         // on the system's timer tick: 64 times a second.
          SetTimer(hwnd, IDT_TIMER1, 1, (TIMERPROC) nullptr);
 
          // Create and register the drop target
@@ -1128,6 +1140,13 @@ namespace cycfi::elements
       RECT bounds;
       GetClientRect(h, &bounds);
       _view = make_window(this, h, bounds);
+   }
+
+   void base_view::poll_asap()
+   {
+      auto* info = get_view_info(_view);
+      if (info && !info->_poll_posted.exchange(true))
+         PostMessageW(_view, WM_ELEMENTS_POLL, 0, 0);
    }
 
    base_view::~base_view()

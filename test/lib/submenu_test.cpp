@@ -650,3 +650,63 @@ TEST_CASE("submenu: with nothing focused, nothing is after a menu closes", "[sub
    f.type('x');
    CHECK(f.typed().empty());
 }
+
+namespace
+{
+   // A bar with one title, Makers, whose menu is a list of 20 makers
+   // taller than the menu, as Ascend's plugin menu: a vertical scroller of
+   // a row of the items and something narrow. Each maker has a submenu.
+   struct long_menu_fixture
+   {
+      long_menu_fixture()
+       : tv{extent{400, 300}}
+      {
+#if defined(ELEMENTS_HOST_UI_LIBRARY_HEADLESS)
+         headless::open(tv.view_);
+#endif
+         title = share(menu_item("Makers"));
+         vector_composite<vtile_element> list;
+         for (int i = 0; i != 20; ++i)
+         {
+            auto m = share(menu_item("Maker " + std::to_string(i)));
+            m->menu(hsize(100, layer(vtile(menu_item("Plugin")), panel{})));
+            makers.push_back(m);
+            list.push_back(share(hold(m)));
+         }
+         auto s = share(vscroller(htile(list, hsize(4, box(colors::black)))));
+         sc = s;
+         title->menu(hsize(150, layer(vsize(150, hold(s)), panel{})));
+         tv.view_.content(
+            align_left_top(hmin(hold(title))), box(colors::black));
+         tv.view_.layout();
+         tv.draw();
+      }
+
+      std::size_t layers() { return tv.view_.layers().size(); }
+
+      test_view tv;
+      item_ptr title;
+      std::vector<item_ptr> makers;
+      std::shared_ptr<scroller_base> sc;
+   };
+}
+
+TEST_CASE("submenu: the wheel scrolls a menu while its submenu is open", "[submenu]")
+{
+   long_menu_fixture f;
+   auto& v = f.tv.view_;
+   auto const base = f.layers();
+   click(v, center(bounds_of(v, *f.title)));
+   REQUIRE(f.layers() == base + 1);
+
+   auto const p = center(bounds_of(v, *f.makers[2]));
+   point_at(v, p);
+   REQUIRE(f.layers() == base + 2);          // its submenu, beside it
+
+   // A new wheel gesture: longer than 100 ms since the last event.
+   std::this_thread::sleep_for(std::chrono::milliseconds{150});
+   v.scroll({0, -20}, p);
+   wait(v);
+   CHECK(f.sc->valign() > 0);
+   CHECK(f.layers() == base + 1);            // no longer beside its item
+}

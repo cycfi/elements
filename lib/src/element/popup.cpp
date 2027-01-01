@@ -60,6 +60,24 @@ namespace cycfi::elements
       return r;
    }
 
+   // The wheel over a menu is the menu's; over the menu it came from, that
+   // menu's. A menu that scrolls closes its submenu, which no longer lines
+   // up with the item that opened it.
+   bool basic_popup_menu_element::scroll(context const& ctx, point dir, point p)
+   {
+      if (!bounds().includes(p))
+      {
+         if (!_parent || !ctx.parent)
+            return false;
+         context pctx{*ctx.parent, _parent, ctx.bounds};
+         return _parent->scroll(pctx, dir, p);
+      }
+      bool const r = basic_popup_element::scroll(ctx, dir, p);
+      if (r && _submenu)
+         _submenu->close(ctx.view);
+      return r;
+   }
+
    void basic_popup_menu_element::close(view& view_)
    {
       if (_submenu)

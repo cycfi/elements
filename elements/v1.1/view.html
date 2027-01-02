@@ -697,8 +697,8 @@ context, with no search.</p>
 </div>
 <div class="paragraph">
 <p>Refreshing an element by reference searches the tree for it, so the
-view batches these: up to four are refreshed one by one; with more,
-the whole view is refreshed once.</p>
+view batches these: at the next <code>poll</code>, one walk of the tree finds all
+the elements waiting, and each is refreshed where it is.</p>
 </div>
 <div class="admonitionblock note">
 <table>

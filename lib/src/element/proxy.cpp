@@ -64,6 +64,16 @@ namespace cycfi::elements
       }
    }
 
+   void proxy_base::refresh_each(
+      context const& ctx, std::span<refresh_target const> targets)
+   {
+      element::refresh_each(ctx, targets);
+      context sctx {ctx, &subject(), ctx.bounds};
+      prepare_subject(sctx);
+      subject().refresh_each(sctx, targets);
+      restore_subject(sctx);
+   }
+
    void proxy_base::in_context_do(context const& ctx, element& e, context_function f)
    {
       if (&e == this)

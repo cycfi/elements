@@ -11,6 +11,27 @@
 #include <elements/element/traversal.hpp>
 #include <elements/element/text.hpp>
 #include <algorithm>
+#include <chrono>
+#include <condition_variable>
+#include <functional>
+#include <mutex>
+#include <thread>
+#include <vector>
+
+#if defined(__APPLE__)
+# include <dispatch/dispatch.h>
+#elif defined(_WIN32)
+# ifndef NOMINMAX
+#  define NOMINMAX
+# endif
+# ifndef WIN32_LEAN_AND_MEAN
+#  define WIN32_LEAN_AND_MEAN
+# endif
+# include <windows.h>
+# ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
+#  define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002
+# endif
+#endif
 
 namespace cycfi::elements
 {
@@ -35,6 +56,280 @@ namespace cycfi::elements
                return nullptr;
          }
          return nullptr;
+      }
+
+      using clock = std::chrono::steady_clock;
+
+      // Wakes a view (its poll_asap) when its next timed task is due, for
+      // view::poll to run it (see run_due): one for the process, set by
+      // each view as it polls. It waits as finely as each system allows:
+      // with a strict dispatch timer on the Mac, where others are let slip
+      // a millisecond or two, and a high resolution waitable timer on
+      // Windows, where a plain wait ends on the 15.6 ms timer tick.
+      class alarm
+      {
+      public:
+
+         static alarm&        get();
+
+         // Wake v by when; time_point::max() for never.
+         void                 set(
+                                 view const* v, clock::time_point when
+                               , std::function<void()> const& wake);
+         void                 remove(view const* v);
+
+      private:
+
+                              alarm();
+                              ~alarm();
+
+         struct entry
+         {
+            view const*             v;
+            clock::time_point       when;
+            std::function<void()>   wake;
+         };
+
+         void                 fire();
+         void                 arm(clock::time_point when);
+
+         std::mutex           _mutex;
+         std::vector<entry>   _entries;
+         clock::time_point    _armed = clock::time_point::max();
+
+#if defined(__APPLE__)
+         dispatch_source_t    _timer;
+#elif defined(_WIN32)
+         static void CALLBACK on_timer(
+            PTP_CALLBACK_INSTANCE, void* self, PTP_WAIT, TP_WAIT_RESULT);
+
+         HANDLE               _timer = nullptr;
+         PTP_WAIT             _wait = nullptr;
+#else
+         void                 run();
+
+         std::condition_variable _changed;
+         bool                 _stop = false;
+         std::thread          _thread;
+#endif
+      };
+
+      alarm& alarm::get()
+      {
+         static alarm the_alarm;
+         return the_alarm;
+      }
+
+      void alarm::set(
+         view const* v, clock::time_point when
+       , std::function<void()> const& wake)
+      {
+         std::lock_guard<std::mutex> lock{_mutex};
+         auto i = std::find_if(_entries.begin(), _entries.end()
+          , [v](auto const& e) { return e.v == v; });
+         if (when == clock::time_point::max())
+         {
+            if (i != _entries.end())
+               _entries.erase(i);
+            return;
+         }
+         if (i == _entries.end())
+            _entries.push_back({v, when, wake});
+         else
+            i->when = when;
+         if (when < _armed)
+            arm(when);
+      }
+
+      void alarm::remove(view const* v)
+      {
+         set(v, clock::time_point::max(), {});
+      }
+
+      // With the lock held: wakes the views due, and is set for the next.
+      // A view is woken with the lock held, so it is not gone while it is.
+      void alarm::fire()
+      {
+         auto const now = clock::now();
+         auto next = clock::time_point::max();
+         for (auto i = _entries.begin(); i != _entries.end(); /**/)
+         {
+            if (i->when <= now)
+            {
+               i->wake();
+               i = _entries.erase(i);
+            }
+            else
+            {
+               next = std::min(next, i->when);
+               ++i;
+            }
+         }
+         _armed = clock::time_point::max();
+         if (next != clock::time_point::max())
+            arm(next);
+      }
+
+#if defined(__APPLE__)
+      alarm::alarm()
+      {
+         _timer = dispatch_source_create(
+            DISPATCH_SOURCE_TYPE_TIMER, 0, DISPATCH_TIMER_STRICT
+          , dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0));
+         dispatch_set_context(_timer, this);
+         dispatch_source_set_event_handler_f(_timer,
+            [](void* self)
+            {
+               auto& a = *static_cast<alarm*>(self);
+               std::lock_guard<std::mutex> lock{a._mutex};
+               a.fire();
+            }
+         );
+         dispatch_resume(_timer);
+      }
+
+      alarm::~alarm()
+      {
+         dispatch_source_cancel(_timer);
+      }
+
+      void alarm::arm(clock::time_point when)
+      {
+         using namespace std::chrono;
+         _armed = when;
+         auto const wait = std::max(when - clock::now(), clock::duration{});
+         dispatch_source_set_timer(_timer
+          , dispatch_time(DISPATCH_TIME_NOW
+             , duration_cast<nanoseconds>(wait).count())
+          , DISPATCH_TIME_FOREVER, 0);
+      }
+
+#elif defined(_WIN32)
+      alarm::alarm()
+      {
+         _timer = CreateWaitableTimerExW(nullptr, nullptr
+          , CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+         if (!_timer)   // before Windows 10 1803: on the timer tick
+            _timer = CreateWaitableTimerExW(
+               nullptr, nullptr, 0, TIMER_ALL_ACCESS);
+         _wait = CreateThreadpoolWait(&alarm::on_timer, this, nullptr);
+      }
+
+      // Waits for a wake in flight, so none comes after.
+      alarm::~alarm()
+      {
+         SetThreadpoolWait(_wait, nullptr, nullptr);
+         WaitForThreadpoolWaitCallbacks(_wait, TRUE);
+         CloseThreadpoolWait(_wait);
+         CloseHandle(_timer);
+      }
+
+      void CALLBACK alarm::on_timer(
+         PTP_CALLBACK_INSTANCE, void* self, PTP_WAIT, TP_WAIT_RESULT)
+      {
+         auto& a = *static_cast<alarm*>(self);
+         std::lock_guard<std::mutex> lock{a._mutex};
+         a.fire();
+      }
+
+      // Set relative to now, in 100 ns units, negative; at least one, as
+      // zero is taken for no wait at all.
+      void alarm::arm(clock::time_point when)
+      {
+         using ticks =
+            std::chrono::duration<long long, std::ratio<1, 10'000'000>>;
+         _armed = when;
+         auto const wait =
+            std::chrono::duration_cast<ticks>(when - clock::now()).count();
+         LARGE_INTEGER due;
+         due.QuadPart = -std::max(wait, 1LL);
+         SetWaitableTimerEx(_timer, &due, 0, nullptr, nullptr, nullptr, 0);
+         SetThreadpoolWait(_wait, _timer, nullptr);
+      }
+
+#else
+      alarm::alarm()
+       : _thread{[this] { run(); }}
+      {}
+
+      alarm::~alarm()
+      {
+         {
+            std::lock_guard<std::mutex> lock{_mutex};
+            _stop = true;
+         }
+         _changed.notify_one();
+         _thread.join();
+      }
+
+      void alarm::run()
+      {
+         std::unique_lock<std::mutex> lock{_mutex};
+         while (!_stop)
+         {
+            if (_armed == clock::time_point::max())
+               _changed.wait(lock);
+            else if (_changed.wait_until(lock, _armed)
+               == std::cv_status::timeout)
+               fire();
+         }
+      }
+
+      void alarm::arm(clock::time_point when)
+      {
+         _armed = when;
+         _changed.notify_one();
+      }
+#endif
+   }
+
+   namespace
+   {
+      // A canvas to measure with, for what is done outside a draw: one
+      // small offscreen image kept with the view (its _scratch), as making
+      // one costs far more than the work it is made for.
+      struct scratch
+      {
+         image                   img{1, 1};
+         offscreen_image         offscr{img};
+         artist::affine_transform initial;
+         bool                    busy = false;
+      };
+
+      // Call f with a canvas on the kept offscreen image. A call from
+      // within f, or one that finds the last canvas left its transform
+      // changed, gets an image of its own instead.
+      template <typename F>
+      void scratch_canvas(std::shared_ptr<void>& kept_, F&& f)
+      {
+         bool const fresh = !kept_;
+         if (fresh)
+            kept_ = std::make_shared<scratch>();
+
+         auto& kept = *static_cast<scratch*>(kept_.get());
+         if (!kept.busy)
+         {
+            canvas cnv{kept.offscr.context()};
+            if (fresh)
+               kept.initial = cnv.transform();
+            if (cnv.transform() == kept.initial)
+            {
+               kept.busy = true;
+               struct release
+               {
+                  ~release() { busy = false; }
+                  bool& busy;
+               };
+               release on_exit{kept.busy};
+               f(cnv);
+               return;
+            }
+         }
+
+         image img{1, 1};
+         offscreen_image offscr{img};
+         canvas cnv{offscr.context()};
+         f(cnv);
       }
    }
 
@@ -76,6 +371,7 @@ namespace cycfi::elements
 
    view::~view()
    {
+      alarm::get().remove(this);
       _io.stop();
    }
 
@@ -84,19 +380,21 @@ namespace cycfi::elements
       if (_content.empty())
          return;
 
-      image img{1, 1};
-      offscreen_image offscr{img};
-      canvas cnv{offscr.context()};
-
-      // Update the limits and constrain the window size to the limits
-      basic_context bctx{*this, cnv};
-      auto limits_ = _main_element.limits(bctx);
-      if (limits_.min != _current_limits.min || limits_.max != _current_limits.max)
-      {
-         _current_limits = limits_;
-         if (on_change_limits)
-            on_change_limits(limits_);
-      }
+      scratch_canvas(_scratch,
+         [this](canvas& cnv)
+         {
+            // Update the limits and constrain the window size to the limits
+            basic_context bctx{*this, cnv};
+            auto limits_ = _main_element.limits(bctx);
+            if (limits_.min != _current_limits.min
+               || limits_.max != _current_limits.max)
+            {
+               _current_limits = limits_;
+               if (on_change_limits)
+                  on_change_limits(limits_);
+            }
+         }
+      );
    }
 
    void view::draw(canvas& cnv)
@@ -104,14 +402,13 @@ namespace cycfi::elements
       if (_content.empty())
          return;
 
-      // Update the limits and constrain the window size to the limits
-      set_limits();
-
       auto size_ = size();
       rect subj_bounds = {0, 0, size_.x, size_.y};
       context ctx{*this, cnv, &_main_element, subj_bounds};
 
-      // layout the subject only if the window bounds changes
+      // Lay out the subject only if the window bounds change. Its limits
+      // are worked out when it is given or laid out (see layout), not at
+      // every draw: what changes an element's size calls layout.
       if (subj_bounds != _current_bounds)
       {
          _current_bounds = subj_bounds;
@@ -127,14 +424,16 @@ namespace cycfi::elements
    namespace
    {
       template <typename F, typename This>
-      void with_context_do(F f, This& self, rect _current_bounds)
+      void with_context_do(
+         F f, This& self, rect _current_bounds, std::shared_ptr<void>& kept)
       {
-         image img{1, 1};
-         offscreen_image offscr{img};
-         canvas cnv{offscr.context()};
-         context ctx {self, cnv, &self.main_element(), _current_bounds};
-
-         f(ctx, self.main_element());
+         scratch_canvas(kept,
+            [&](canvas& cnv)
+            {
+               context ctx{self, cnv, &self.main_element(), _current_bounds};
+               f(ctx, self.main_element());
+            }
+         );
       }
    }
 
@@ -160,12 +459,13 @@ namespace cycfi::elements
          {
             _main_element.hotkey(ctx, hotkey_test);
          },
-         *this, _current_bounds
+         *this, _current_bounds, _scratch
       );
    }
 
    void view::layout()
    {
+      set_limits();
       update_drop_types();
       update_hotkeys();
       if (_current_bounds.is_empty())
@@ -173,7 +473,7 @@ namespace cycfi::elements
 
       with_context_do(
          [](auto const& ctx, auto& _main_element) { _main_element.layout(ctx); },
-         *this, _current_bounds
+         *this, _current_bounds, _scratch
       );
 
       refresh();
@@ -181,6 +481,7 @@ namespace cycfi::elements
 
    void view::layout(element& element)
    {
+      set_limits();
       update_drop_types();
       update_hotkeys();
       if (_current_bounds.is_empty())
@@ -188,7 +489,7 @@ namespace cycfi::elements
 
       with_context_do(
          [](auto const& ctx, auto& _main_element) { _main_element.layout(ctx); },
-         *this, _current_bounds
+         *this, _current_bounds, _scratch
       );
 
       refresh(element);
@@ -241,7 +542,7 @@ namespace cycfi::elements
    void view::refresh()
    {
       // Allow refresh to be called from another thread
-      asio::post(_io,
+      post(
          [this]()
          {
             base_view::refresh();
@@ -252,7 +553,7 @@ namespace cycfi::elements
    void view::refresh(rect area)
    {
       // Allow refresh to be called from another thread
-      asio::post(_io,
+      post(
          [this, area]()
          {
             base_view::refresh(area);
@@ -284,41 +585,31 @@ namespace cycfi::elements
             _pending.push_back(entry);
       }
       if (first)
-         asio::post(_io, [this]() { refresh_pending(); });
+         post([this]() { refresh_pending(); });
    }
 
-   // Refreshing an element searches the tree for it, computing the
-   // layout on the way down, so each one costs as much as the tree is
-   // big: about 5 ms in a Debug build of a 150 parameter plugin editor.
-   // A few are refreshed where they are, which keeps a drag redrawing
-   // only its control and its readout; past that, the whole view is
-   // refreshed once, and drawn once.
+   // Refreshing an element searches the tree for it, so each search
+   // costs as much as the tree is big. All the pending elements are found
+   // in one walk instead, so a burst of them (the meters of a console,
+   // every control of a preset) costs one search, and each is refreshed
+   // where it is.
    void view::refresh_pending()
    {
-      constexpr std::size_t max_searches = 4;
-
       std::vector<pending_refresh> pending;
       {
          std::lock_guard<std::mutex> lock(_pending_mutex);
          pending.swap(_pending);
       }
-
-      if (pending.size() > max_searches)
-      {
-         base_view::refresh();
+      if (pending.empty())
          return;
-      }
 
-      for (auto const& p : pending)
-      {
-         with_context_do(
-            [&p](auto const& ctx, auto& _main_element)
-            {
-               _main_element.refresh(ctx, *p.first, p.second);
-            },
-            *this, _current_bounds
-         );
-      }
+      with_context_do(
+         [&pending](auto const& ctx, auto& _main_element)
+         {
+            _main_element.refresh_each(ctx, pending);
+         },
+         *this, _current_bounds, _scratch
+      );
    }
 
    void view::refresh(context const& ctx, int outward)
@@ -358,13 +649,13 @@ namespace cycfi::elements
                elements::relinquish_focus(_content, ctx);
             refresh(_main_element);
          },
-         *this, _current_bounds
+         *this, _current_bounds, _scratch
       );
 
       // A layer this click opens is added after it returns (see add), so
       // the focus it held is kept until then.
       if (!btn.down)
-         asio::post(_io, [this]{ _click_focus.reset(); });
+         post([this]{ _click_focus.reset(); });
       LOG_DEBUG(logger(log_cat::input),
          "click {},{} btn={} down={} clicks={} handled={}",
          btn.pos.x, btn.pos.y, int(btn.state), btn.down, btn.num_clicks, handled);
@@ -428,7 +719,7 @@ namespace cycfi::elements
          {
             _main_element.drag(ctx, btn);
          },
-         *this, _current_bounds
+         *this, _current_bounds, _scratch
       );
    }
 
@@ -443,7 +734,7 @@ namespace cycfi::elements
             if (!_main_element.cursor(ctx, p, status))
                set_cursor(cursor_type::arrow);
          },
-         *this, _current_bounds
+         *this, _current_bounds, _scratch
       );
    }
 
@@ -457,7 +748,7 @@ namespace cycfi::elements
          {
             _main_element.scroll(ctx, dir, p);
          },
-         *this, _current_bounds
+         *this, _current_bounds, _scratch
       );
       LOG_DEBUG(logger(log_cat::input),
          "scroll dir={},{} pos={},{}", dir.x, dir.y, p.x, p.y);
@@ -479,7 +770,7 @@ namespace cycfi::elements
                && (k.action == key_action::press || k.action == key_action::repeat))
                handled = _main_element.hotkey(ctx, k);
          },
-         *this, _current_bounds
+         *this, _current_bounds, _scratch
       );
       LOG_DEBUG(logger(log_cat::input),
          "key code={} action={} handled={}",
@@ -521,7 +812,7 @@ namespace cycfi::elements
          {
             handled = _main_element.text(ctx, info);
          },
-         *this, _current_bounds
+         *this, _current_bounds, _scratch
       );
       return handled;
    }
@@ -618,7 +909,7 @@ namespace cycfi::elements
                   }
                );
             },
-            *this, _current_bounds
+            *this, _current_bounds, _scratch
          );
       }
       _is_focus = false;
@@ -634,7 +925,7 @@ namespace cycfi::elements
          {
             _main_element.track_drop(ctx, info, status);
          },
-         *this, _current_bounds
+         *this, _current_bounds, _scratch
       );
    }
 
@@ -649,14 +940,67 @@ namespace cycfi::elements
          {
             handled = _main_element.drop(ctx, info);
          },
-         *this, _current_bounds
+         *this, _current_bounds, _scratch
       );
       return handled;
+   }
+
+   namespace
+   {
+      using timed_entry = std::pair<
+         std::chrono::steady_clock::time_point
+       , std::shared_ptr<std::function<void()>>
+      >;
+
+      // Runs what post(duration, f) posted that is due: the alarm wakes
+      // the view for it. Its timer may not have said so yet: asio finds a
+      // timer done only as finely as the system's own waits, on Windows
+      // the 15.6 ms timer tick. The timer's handler, run in the poll
+      // before, drops a task whose timer was cancelled or set again.
+      bool run_due(std::vector<timed_entry>& timed, std::mutex& mutex)
+      {
+         auto later = [](auto const& a, auto const& b)
+         {
+            return a.first > b.first;
+         };
+
+         std::vector<std::shared_ptr<std::function<void()>>> due;
+         {
+            std::lock_guard<std::mutex> lock{mutex};
+            auto const now = std::chrono::steady_clock::now();
+            while (!timed.empty() && timed.front().first <= now)
+            {
+               std::pop_heap(timed.begin(), timed.end(), later);
+               due.push_back(std::move(timed.back().second));
+               timed.pop_back();
+            }
+         }
+
+         for (auto& task : due)
+         {
+            auto f = std::move(*task);
+            *task = nullptr;
+            if (f)
+               f();
+         }
+         return !due.empty();
+      }
    }
 
    void view::poll()
    {
       _io.poll();
+      if (run_due(_timed, _timed_mutex))
+         _io.poll();                // what the tasks run posted
+
+      // Woken when the next is due.
+      auto next = std::chrono::steady_clock::time_point::max();
+      {
+         std::lock_guard<std::mutex> lock{_timed_mutex};
+         if (!_timed.empty())
+            next = _timed.front().first;
+      }
+      alarm::get().set(this, next, [this] { poll_asap(); });
       if (!_tracking.empty())
       {
          for (auto it = _tracking.cbegin(); it != _tracking.cend(); /**/)
@@ -699,7 +1043,7 @@ namespace cycfi::elements
          {
             _main_element.in_context_do(ctx, e, f);
          },
-         *this, _current_bounds
+         *this, _current_bounds, _scratch
       );
    }
 }

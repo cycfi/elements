@@ -146,13 +146,14 @@ TEST_CASE("view page: refresh", "[view_page]")
    CHECK(r[0] == rect{0, 20, 100, 40});
    CHECK(r[1] == rect{0, 60, 100, 80});
 
-   // More than four: the whole view, once.
+   // Many at once: found in one walk, and each still where it is.
    for (auto& c : cs)
       tv.view_.refresh(*c);
    tv.view_.poll();
    r = headless::take_invalidated(tv.view_);
-   REQUIRE(r.size() == 1);
-   CHECK(r[0] == rect{0, 0, 100, 100});
+   REQUIRE(r.size() == 5);
+   for (int i = 0; i != 5; ++i)
+      CHECK(r[i] == rect{0, 20.0f * i, 100, 20.0f * i + 20});
 
    // From another thread: an area, and an element. The redraw is on
    // this thread, at the poll.

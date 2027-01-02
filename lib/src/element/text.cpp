@@ -76,6 +76,11 @@ namespace cycfi::elements
             ctx.view.refresh(ctx);
       }
 
+      // A new height is new limits: lay out the view again, so what holds
+      // the box (a scroller) sees it.
+      if (_current_size.y != -1 && _current_size.y != new_y)
+         ctx.view.post([&view = ctx.view]{ view.layout(); });
+
       _current_size.x = new_x;
       _current_size.y = new_y;
    }

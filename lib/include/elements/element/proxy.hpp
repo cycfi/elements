@@ -49,6 +49,7 @@ namespace cycfi::elements
       void                    draw(context const& ctx) override;
       void                    layout(context const& ctx) override;
       void                    refresh(context const& ctx, element& element, int outward = 0) override;
+      void                    refresh_each(context const& ctx, std::span<refresh_target const> targets) override;
       void                    in_context_do(context const& ctx, element& e, context_function f) override;
       std::string             class_name() const override;
 

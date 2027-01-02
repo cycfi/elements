@@ -20,6 +20,7 @@
 #include <memory>
 #include <unordered_map>
 #include <chrono>
+#include <functional>
 #include <stack>
 #include <map>
 #include <mutex>
@@ -163,6 +164,8 @@ namespace cycfi::elements
       layer_composite         _content;
       scaled_content          _main_element;
 
+      std::shared_ptr<void>   _scratch;   // a canvas to measure with (view.cpp)
+
       void                    set_limits();
       void                    update_drop_types();
       void                    update_hotkeys();
@@ -182,7 +185,7 @@ namespace cycfi::elements
       // burst of them (every control of a preset, loaded at once) costs
       // one refresh rather than a search of the tree for each. See
       // refresh_pending.
-      using pending_refresh = std::pair<element*, int>;
+      using pending_refresh = element::refresh_target;
       std::vector<pending_refresh>
                               _pending;
       std::mutex              _pending_mutex;
@@ -201,6 +204,14 @@ namespace cycfi::elements
 
       io_context              _io;
       asio::executor_work_guard<io_context::executor_type>        _work;
+
+      // What post(duration, f) is to run, and when: a heap, earliest
+      // first. See run_due in view.cpp.
+      std::vector<std::pair<
+         std::chrono::steady_clock::time_point
+       , std::shared_ptr<std::function<void()>>
+      >>                      _timed;
+      std::mutex              _timed_mutex;
 
       using time_point = std::chrono::steady_clock::time_point;
       using tracking_map = std::map<element*, time_point>;
@@ -269,9 +280,7 @@ namespace cycfi::elements
       _content.end_focus();
       _content = list;
       std::reverse(_content.begin(), _content.end());
-      set_limits();
-      update_drop_types();
-      update_hotkeys();
+      layout();
    }
 
    namespace detail
@@ -295,9 +304,7 @@ namespace cycfi::elements
       _content.end_focus();
       _content = {detail::add_element(std::forward<E>(elements))...};
       std::reverse(_content.begin(), _content.end());
-      set_limits();
-      update_drop_types();
-      update_hotkeys();
+      layout();
    }
 
    inline void view::add(element_ptr e, bool focus_top)
@@ -306,7 +313,7 @@ namespace cycfi::elements
       // initiated this call (e.g. button on_click) a chance to return.
       if (e)
       {
-         asio::post(io(),
+         post(
             [e, this, focus_top]
             {
                // Already one of the layers, even if added since this was
@@ -352,7 +359,7 @@ namespace cycfi::elements
       // post a function that is called at idle time.
       if (e)
       {
-         asio::post(io(),
+         post(
             [e, this]
             {
                auto i = std::find(_content.begin(), _content.end(), e);
@@ -407,7 +414,7 @@ namespace cycfi::elements
    {
       if (e && !_content.empty() && _content.back() != e)
       {
-         asio::post(io(),
+         post(
             [e, this]
             {
                auto i = std::find(_content.begin(), _content.end(), e);
@@ -428,7 +435,7 @@ namespace cycfi::elements
    {
       if (e && !_content.empty() && _content.front() != e)
       {
-         asio::post(io(),
+         post(
             [e, this]
             {
                auto i = std::find(_content.begin(), _content.end(), e);
@@ -465,18 +472,31 @@ namespace cycfi::elements
       return _current_button;
    }
 
+   // f runs once: when its timer is done, or when it is due, whichever
+   // comes first (see run_due and alarm in view.cpp). It does not if the
+   // timer is cancelled or set again before then.
    template <typename T, typename F>
    inline view::steady_timer_ptr view::post(T duration, F f)
    {
       auto timer = std::make_shared<asio::steady_timer>(_io);
       timer->expires_after(duration);
+      auto t = std::make_shared<std::function<void()>>(std::move(f));
       timer->async_wait(
-         [timer, f](auto const& err)
+         [timer, t](auto const& err)
          {
-            if (!err)
-               f();
+            auto f_ = std::move(*t);
+            *t = nullptr;
+            if (!err && f_)
+               f_();
          }
       );
+      {
+         std::lock_guard<std::mutex> lock{_timed_mutex};
+         _timed.emplace_back(timer->expiry(), t);
+         std::push_heap(_timed.begin(), _timed.end()
+          , [](auto const& a, auto const& b) { return a.first > b.first; });
+      }
+      poll_asap();                  // to set the alarm (see view::poll)
 
       return timer;
    }
@@ -485,6 +505,7 @@ namespace cycfi::elements
    inline void view::post(F f)
    {
       asio::post(_io, f);
+      poll_asap();
    }
 }
 

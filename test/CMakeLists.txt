@@ -15,6 +15,9 @@ set(elements_test_sources
    # The library's own tests
    lib/draw_cull_test.cpp
    lib/view_refresh_test.cpp
+   lib/view_timer_test.cpp
+   lib/kept_picture_test.cpp
+   lib/view_canvas_test.cpp
    lib/linux_host_test.cpp
    lib/submenu_test.cpp
    lib/menubar_test.cpp
@@ -139,6 +142,9 @@ if (APPLE)
       COMPILE_FLAGS "-x objective-c++ -fobjc-arc")
    # It reads the subviews back from AppKit.
    set_source_files_properties(lib/subview_test.cpp PROPERTIES
+      COMPILE_FLAGS "-x objective-c++ -fobjc-arc")
+   # It paints the view through AppKit's view.
+   set_source_files_properties(lib/kept_picture_test.cpp PROPERTIES
       COMPILE_FLAGS "-x objective-c++ -fobjc-arc")
 endif()
 

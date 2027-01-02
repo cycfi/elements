@@ -41,6 +41,7 @@ namespace cycfi::elements
    // Event-pump entry points (app::run() or an external loop).
    void  dispatch_events();   // flush + dispatch pending Wayland events
    void  poll_views();        // drive each view's deferred io_context
+   bool  wait_events(int fd); // until fd has events or a poll asked for
 }
 
 #endif

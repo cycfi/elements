@@ -49,7 +49,9 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <atomic>
 #include <map>
+#include <vector>
 
 #if defined(ARTIST_SKIA)
 # include <gl/gl.h>
@@ -201,6 +203,7 @@ namespace cycfi::elements
       constexpr unsigned IDT_TIMER1 = 100;
 
       constexpr UINT WM_ELEMENTS_ON_OPEN = WM_APP + 1;
+      constexpr UINT WM_ELEMENTS_POLL = WM_APP + 2;   // see poll_asap
       HCURSOR current_cursor = nullptr;
 
       struct view_info
@@ -219,17 +222,24 @@ namespace cycfi::elements
          point          _scroll_dir = {};
          key_map        _keys = {};
 
+         std::atomic<bool> _poll_posted = false; // see poll_asap
+
 #if defined(ARTIST_SKIA)
          HDC                        _gl_dc = nullptr;   // device context for GL
          HGLRC                      _gl_rc = nullptr;   // WGL OpenGL context
          sk_sp<const GrGLInterface> _xface;             // Skia GL interface
          sk_sp<GrDirectContext>     _ctx;               // Skia GL context
          sk_sp<SkSurface>           _surface;           // Skia surface
+         sk_sp<SkSurface>           _kept;              // the view's picture, between paints
          int                        _surface_w = 0;
          int                        _surface_h = 0;
 #elif defined(ARTIST_DIRECT2D)
          // Device-dependent, so it is dropped and rebuilt on device loss.
          ID2D1HwndRenderTarget*     _target = nullptr;
+
+         // What every canvas on the target is made on. It lasts as long as
+         // the target, so the device objects it keeps last between paints.
+         cycfi::artist::d2d::context _context;
 #endif
       };
 
@@ -328,29 +338,72 @@ namespace cycfi::elements
       }
 #endif // ARTIST_SKIA
 
+      // A physical pixel rect of the window, in the logical units the
+      // canvas draws in on every backend below (Skia and Cairo scale the
+      // canvas, Direct2D scales through the target's DPI).
+      rect logical(RECT const& r, float scale)
+      {
+         return {r.left / scale, r.top / scale,
+            r.right / scale, r.bottom / scale};
+      }
+
+      // The rects of the window's update region, in logical units, or
+      // none when the region is one rect, or too many to draw one by one:
+      // the paint's bounding rect is drawn then. Meters spread across a
+      // console are redrawn alone, not with the knobs and faders that lie
+      // in the bounding box of them all.
+      std::vector<rect> dirty_rects(HWND hwnd, float scale)
+      {
+         constexpr DWORD max_rects = 32;
+         std::vector<rect> rects;
+         HRGN rgn = CreateRectRgn(0, 0, 0, 0);
+         if (rgn && GetUpdateRgn(hwnd, rgn, false) == COMPLEXREGION)
+         {
+            DWORD const size = GetRegionData(rgn, 0, nullptr);
+            std::vector<DWORD> buf((size + sizeof(DWORD) - 1) / sizeof(DWORD));
+            auto* data = reinterpret_cast<RGNDATA*>(buf.data());
+            if (size != 0
+               && GetRegionData(rgn, size, data) == size
+               && data->rdh.nCount <= max_rects)
+            {
+               auto const* r = reinterpret_cast<RECT const*>(data->Buffer);
+               for (DWORD i = 0; i != data->rdh.nCount; ++i)
+                  rects.push_back(logical(r[i], scale));
+            }
+         }
+         if (rgn)
+            DeleteObject(rgn);
+         return rects;
+      }
+
       LRESULT on_paint(HWND hwnd, view_info* info)
       {
          if (base_view* view = info->_vptr)
          {
+            auto scale = get_scale_for_window(hwnd);
+
+            // BeginPaint empties the update region, so read it first.
+            auto dirty = dirty_rects(hwnd, scale);
+
             PAINTSTRUCT ps;
             HDC hdc = BeginPaint(hwnd, &ps);
             SetBkMode(hdc, TRANSPARENT);
 
-            auto scale = get_scale_for_window(hwnd);
+            if (dirty.empty())
+               dirty.push_back(logical(ps.rcPaint, scale));
 
-            // Only the invalidated area is repainted. ps.rcPaint is in
-            // physical pixels; the canvas draws in logical units on every
-            // backend below (Skia and Cairo scale the canvas, Direct2D
-            // scales through the target's DPI), so convert once here. A
-            // refresh(rect) that redraws the whole window otherwise costs
-            // the same as a full-window redraw.
-            rect const dirty{
-               ps.rcPaint.left / scale, ps.rcPaint.top / scale,
-               ps.rcPaint.right / scale, ps.rcPaint.bottom / scale};
-            auto clip_to_dirty = [&dirty](canvas& cnv)
+            // Each dirty rect is clipped to and drawn on its own, and the
+            // view culls what lies outside the clip, so refreshing a few
+            // small areas costs only what they hold.
+            auto draw_dirty = [&dirty, view](canvas& cnv)
             {
-               cnv.add_rect(dirty);
-               cnv.clip();
+               for (auto const& r : dirty)
+               {
+                  auto state = cnv.new_state();
+                  cnv.add_rect(r);
+                  cnv.clip();
+                  view->draw(cnv);
+               }
             };
 
 #if defined(ARTIST_SKIA)
@@ -369,6 +422,7 @@ namespace cycfi::elements
 
             if (info->_surface_w != w || info->_surface_h != h)
             {
+               info->_kept.reset();
                info->_surface.reset();
                info->_surface_w = w;
                info->_surface_h = h;
@@ -388,13 +442,24 @@ namespace cycfi::elements
             if (info->_surface)
             {
                auto _perf_t0 = std::chrono::steady_clock::now();
-               SkCanvas* gpu_canvas = info->_surface->getCanvas();
+               // SwapBuffers leaves the back buffer undefined, so drawing
+               // only the dirty areas into it would leave the rest of every
+               // other picture blank. They are drawn into a picture of the
+               // view that is kept instead, and each paint shows all of it.
+               if (!info->_kept || info->_kept->width() != w || info->_kept->height() != h)
+               {
+                  info->_kept = info->_surface->makeSurface(w, h);
+                  dirty.assign(1, rect{0, 0, float(w / scale), float(h / scale)});
+               }
+               auto& drawn = info->_kept? info->_kept : info->_surface;
+               SkCanvas* gpu_canvas = drawn->getCanvas();
                gpu_canvas->save();
                gpu_canvas->scale(scale, scale);
                auto cnv = canvas{gpu_canvas};
-               clip_to_dirty(cnv);
-               view->draw(cnv);
+               draw_dirty(cnv);
                gpu_canvas->restore();
+               if (info->_kept)
+                  info->_kept->draw(info->_surface->getCanvas(), 0, 0);
                info->_ctx->flushAndSubmit(info->_surface.get(),
                   perf::enabled()? GrSyncCpu::kYes : GrSyncCpu::kNo);
                double _perf_ms = std::chrono::duration<double, std::milli>(
@@ -413,8 +478,7 @@ namespace cycfi::elements
             auto _perf_t0 = std::chrono::steady_clock::now();
             {
                auto cnv = canvas{context};
-               clip_to_dirty(cnv);
-               view->draw(cnv);
+               draw_dirty(cnv);
             }
             cairo_destroy(context);
             cairo_surface_flush(surface);
@@ -450,12 +514,20 @@ namespace cycfi::elements
                   // quantised by the vblank wait EndDraw does by default.
                   // This is the Direct2D counterpart of the Skia host's
                   // wglSwapIntervalEXT(0).
-                  auto present = perf::enabled()?
-                     D2D1_PRESENT_OPTIONS_IMMEDIATELY : D2D1_PRESENT_OPTIONS_NONE;
+                  //
+                  // The frame is retained: a paint draws only its dirty
+                  // areas over the last one, which PRESENT_OPTIONS_NONE
+                  // may discard.
+                  auto present = D2D1_PRESENT_OPTIONS(
+                     D2D1_PRESENT_OPTIONS_RETAIN_CONTENTS
+                   | (perf::enabled()?
+                     D2D1_PRESENT_OPTIONS_IMMEDIATELY
+                     : D2D1_PRESENT_OPTIONS_NONE));
 
                   d2d::get_factory().CreateHwndRenderTarget(
                      props, D2D1::HwndRenderTargetProperties(hwnd, px, present),
                      &info->_target);
+                  info->_context.target(info->_target);
                }
             }
 
@@ -487,10 +559,8 @@ namespace cycfi::elements
 
                auto _perf_t0 = std::chrono::steady_clock::now();
                {
-                  d2d::context ctx{info->_target};
-                  auto cnv = canvas{&ctx};
-                  clip_to_dirty(cnv);
-               view->draw(cnv);
+                  auto cnv = canvas{&info->_context};
+                  draw_dirty(cnv);
                }
                info->_target->Flush();
                double _perf_ms = std::chrono::duration<double, std::milli>(
@@ -507,7 +577,10 @@ namespace cycfi::elements
                // Device loss: drop the device-dependent target. The next
                // WM_PAINT recreates it and redraws from scratch.
                if (hr == D2DERR_RECREATE_TARGET)
+               {
+                  info->_context.target(nullptr);
                   d2d::release(info->_target);
+               }
 
                cycfi::elements::perf::record(_perf_ms);
             }
@@ -826,6 +899,11 @@ namespace cycfi::elements
                   info->_vptr->poll();
                break;
 
+            case WM_ELEMENTS_POLL:
+               info->_poll_posted = false;
+               info->_vptr->poll();
+               break;
+
             case WM_KEYDOWN:
             case WM_SYSKEYDOWN:
             case WM_KEYUP:
@@ -1021,7 +1099,10 @@ namespace cycfi::elements
          make_gl_context(hwnd, info);
 #endif
 
-         // Create 1ms timer
+         // The view is polled when it asks to be (see poll_asap), and, for
+         // what is given to its io context directly, by this timer too.
+         // Windows raises the 1 ms asked for to its minimum, and fires it
+         // on the system's timer tick: 64 times a second.
          SetTimer(hwnd, IDT_TIMER1, 1, (TIMERPROC) nullptr);
 
          // Create and register the drop target
@@ -1052,6 +1133,13 @@ namespace cycfi::elements
       _view = make_window(this, h, bounds);
    }
 
+   void base_view::poll_asap()
+   {
+      auto* info = get_view_info(_view);
+      if (info && !info->_poll_posted.exchange(true))
+         PostMessageW(_view, WM_ELEMENTS_POLL, 0, 0);
+   }
+
    base_view::~base_view()
    {
       // Take the view off the window first, so whatever arrives while it is
@@ -1071,6 +1159,7 @@ namespace cycfi::elements
          // this view's own first.
          if (info->_gl_dc && info->_gl_rc)
             wglMakeCurrent(info->_gl_dc, info->_gl_rc);
+         info->_kept.reset();
          info->_surface.reset();
          info->_ctx.reset();
          info->_xface.reset();
@@ -1082,7 +1171,10 @@ namespace cycfi::elements
       }
 #elif defined(ARTIST_DIRECT2D)
       if (info)
+      {
+         info->_context.target(nullptr);
          cycfi::artist::d2d::release(info->_target);
+      }
 #endif
       delete info;
       DestroyWindow(_view);

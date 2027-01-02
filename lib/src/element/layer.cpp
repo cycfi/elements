@@ -33,6 +33,9 @@ namespace cycfi::elements
 
    void layer_element::layout(context const& ctx)
    {
+      _limits.clear();
+      for (std::size_t ix = 0; ix != size(); ++ix)
+         _limits.push_back(at(ix).limits(ctx));
       for (std::size_t ix = 0; ix != size(); ++ix)
       {
          auto& e = at(ix);
@@ -79,7 +82,9 @@ namespace cycfi::elements
       auto top = ctx.bounds.top;
       auto width = ctx.bounds.width();
       auto height = ctx.bounds.height();
-      auto  limits = at(index).limits(ctx);
+      // Measured again only if the elements changed since the layout
+      auto  limits = _limits.size() == size()?
+         _limits[index] : at(index).limits(ctx);
 
       clamp_min(width, limits.min.x);
       clamp_max(width, limits.max.x);
@@ -117,6 +122,19 @@ namespace cycfi::elements
          auto& elem = at(_selected_index);
          context ectx{ctx, &elem, bounds};
          elem.refresh(ectx, e, outward);
+      }
+   }
+
+   void deck_element::refresh_each(
+      context const& ctx, std::span<refresh_target const> targets)
+   {
+      element::refresh_each(ctx, targets);
+      if (_selected_index < size())
+      {
+         rect bounds = bounds_of(ctx, _selected_index);
+         auto& elem = at(_selected_index);
+         context ectx{ctx, &elem, bounds};
+         elem.refresh_each(ectx, targets);
       }
    }
 

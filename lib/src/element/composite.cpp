@@ -186,6 +186,20 @@ namespace cycfi::elements
       }
    }
 
+   void composite_base::refresh_each(
+      context const& ctx, std::span<refresh_target const> targets)
+   {
+      element::refresh_each(ctx, targets);
+      for_each_visible(ctx,
+         [&](element& ce, std::size_t /*ix*/, rect const& bounds)
+         {
+            context ectx{ctx, &ce, bounds};
+            ce.refresh_each(ectx, targets);
+            return false;
+         }
+      );
+   }
+
    void composite_base::in_context_do(context const& ctx, element& e, context_function f)
    {
       if (&e == this)

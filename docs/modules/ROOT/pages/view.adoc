@@ -155,8 +155,8 @@ The `refresh` functions mark what to redraw:
   context, with no search.
 
 Refreshing an element by reference searches the tree for it, so the
-view batches these: up to four are refreshed one by one; with more,
-the whole view is refreshed once.
+view batches these: at the next `poll`, one walk of the tree finds all
+the elements waiting, and each is refreshed where it is.
 
 [NOTE]
 ====

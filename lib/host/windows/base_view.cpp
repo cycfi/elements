@@ -249,6 +249,52 @@ namespace cycfi::elements
          return reinterpret_cast<view_info*>(param);
       }
 
+#if defined(ARTIST_DIRECT2D)
+      // The view's render target, made with its window, as the Skia host
+      // makes its GL context: making it, and the Direct3D device under it,
+      // takes about 0.1 s, which a first paint would spend with the loop
+      // running. A paint makes it again after a device loss, or where the
+      // window had no size yet.
+      //
+      // Direct2D maps DIPs to pixels by DPI, so a render target DPI of 96 *
+      // scale makes one DIP one logical pixel and the view draws in logical
+      // coordinates. That is why there is no canvas scale in on_paint,
+      // unlike the Skia and Cairo paths.
+      void make_target(HWND hwnd, view_info* info)
+      {
+         RECT cr;
+         GetClientRect(hwnd, &cr);
+         auto px = D2D1::SizeU(cr.right - cr.left, cr.bottom - cr.top);
+         if (px.width == 0 || px.height == 0)
+            return;
+
+         auto const scale = get_scale_for_window(hwnd);
+         auto props = D2D1::RenderTargetProperties(
+            D2D1_RENDER_TARGET_TYPE_DEFAULT,
+            D2D1::PixelFormat(
+               DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED),
+            96.0f * scale, 96.0f * scale
+         );
+
+         // Benchmarking measures render cost, so it must not be quantised
+         // by the vblank wait EndDraw does by default. This is the
+         // Direct2D counterpart of the Skia host's wglSwapIntervalEXT(0).
+         //
+         // The frame is retained: a paint draws only its dirty areas over
+         // the last one, which PRESENT_OPTIONS_NONE may discard.
+         auto present = D2D1_PRESENT_OPTIONS(
+            D2D1_PRESENT_OPTIONS_RETAIN_CONTENTS
+          | (perf::enabled()?
+            D2D1_PRESENT_OPTIONS_IMMEDIATELY
+            : D2D1_PRESENT_OPTIONS_NONE));
+
+         cycfi::artist::d2d::get_factory().CreateHwndRenderTarget(
+            props, D2D1::HwndRenderTargetProperties(hwnd, px, present),
+            &info->_target);
+         info->_context.target(info->_target);
+      }
+#endif
+
 #if defined(ARTIST_SKIA)
       // Create a WGL OpenGL context on the window's DC: a double-buffered RGBA
       // pixel format, a legacy context, then an upgrade to a core-profile 3.3
@@ -509,43 +555,8 @@ namespace cycfi::elements
 #elif defined(ARTIST_DIRECT2D)
             namespace d2d = cycfi::artist::d2d;
 
-            // Direct2D maps DIPs to pixels by DPI, so a render target DPI of
-            // 96 * scale makes one DIP one logical pixel and the view draws in
-            // logical coordinates. That is why there is no canvas scale here,
-            // unlike the Skia and Cairo paths above.
             if (!info->_target)
-            {
-               RECT cr;
-               GetClientRect(hwnd, &cr);
-               auto px = D2D1::SizeU(cr.right - cr.left, cr.bottom - cr.top);
-               if (px.width != 0 && px.height != 0)
-               {
-                  auto props = D2D1::RenderTargetProperties(
-                     D2D1_RENDER_TARGET_TYPE_DEFAULT,
-                     D2D1::PixelFormat(
-                        DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED),
-                     96.0f * scale, 96.0f * scale
-                  );
-                  // Benchmarking measures render cost, so it must not be
-                  // quantised by the vblank wait EndDraw does by default.
-                  // This is the Direct2D counterpart of the Skia host's
-                  // wglSwapIntervalEXT(0).
-                  //
-                  // The frame is retained: a paint draws only its dirty
-                  // areas over the last one, which PRESENT_OPTIONS_NONE
-                  // may discard.
-                  auto present = D2D1_PRESENT_OPTIONS(
-                     D2D1_PRESENT_OPTIONS_RETAIN_CONTENTS
-                   | (perf::enabled()?
-                     D2D1_PRESENT_OPTIONS_IMMEDIATELY
-                     : D2D1_PRESENT_OPTIONS_NONE));
-
-                  d2d::get_factory().CreateHwndRenderTarget(
-                     props, D2D1::HwndRenderTargetProperties(hwnd, px, present),
-                     &info->_target);
-                  info->_context.target(info->_target);
-               }
-            }
+               make_target(hwnd, info);
 
             if (info->_target)
             {
@@ -1113,6 +1124,8 @@ namespace cycfi::elements
 
 #if defined(ARTIST_SKIA)
          make_gl_context(hwnd, info);
+#elif defined(ARTIST_DIRECT2D)
+         make_target(hwnd, info);
 #endif
 
          // The view is polled when it asks to be (see poll_asap), and, for

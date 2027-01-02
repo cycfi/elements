@@ -562,6 +562,11 @@ namespace cycfi::elements
    point scroll_direction();
 
    ////////////////////////////////////////////////////////////////////////////
+   // For an event loop not the app's (a plugin host's): readable when a view
+   // asks to be polled. X11 and Wayland only; -1 elsewhere.
+   int poll_fd();
+
+   ////////////////////////////////////////////////////////////////////////////
    constexpr float& view_stretch::operator[](axis a)
    {
       return a==axis::x ? x : y;

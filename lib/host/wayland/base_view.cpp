@@ -1244,6 +1244,10 @@ namespace cycfi::elements
 
    void poll_views()
    {
+      // Clear the wake first: a host loop watching poll_fd does not spin,
+      // and a wake that comes during the poll makes it readable again.
+      views_wake().clear();
+
       repeat_key();
       for (auto& [s, view] : plat().views)
       {
@@ -1743,4 +1747,9 @@ namespace cycfi::elements
    // No registration step; resources are found by path (see gtk3 host).
    void init_resources() {}
    point scroll_direction() { return linux_host::scroll_direction(); }
+
+   int poll_fd()
+   {
+      return views_wake().fd();
+   }
 }

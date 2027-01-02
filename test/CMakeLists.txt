@@ -19,6 +19,7 @@ set(elements_test_sources
    lib/kept_picture_test.cpp
    lib/view_canvas_test.cpp
    lib/linux_host_test.cpp
+   lib/poll_fd_test.cpp
    lib/submenu_test.cpp
    lib/menubar_test.cpp
    lib/file_dialog_test.cpp

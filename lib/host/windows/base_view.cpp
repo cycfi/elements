@@ -1457,6 +1457,11 @@ namespace cycfi::elements
       }
       return {1.0f, 1.0f * scroll_dir};
    }
+
+   int poll_fd()
+   {
+      return -1;
+   }
 }
 
 

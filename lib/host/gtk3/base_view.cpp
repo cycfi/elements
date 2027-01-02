@@ -1361,5 +1361,11 @@ namespace cycfi::elements
       return linux_host::scroll_direction();
    }
 
+   // Each view is woken through its own fd, on GLib's loop. See on_wake.
+   int poll_fd()
+   {
+      return -1;
+   }
+
 }
 

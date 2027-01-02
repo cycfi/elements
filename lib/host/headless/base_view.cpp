@@ -163,6 +163,11 @@ namespace cycfi::elements
    {
       return {+1.0f, +1.0f};
    }
+
+   int poll_fd()
+   {
+      return -1;
+   }
 }
 
 namespace cycfi::elements::detail

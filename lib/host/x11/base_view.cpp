@@ -1540,6 +1540,10 @@ namespace cycfi::elements
 
    void poll_views()
    {
+      // Clear the wake first: a host loop watching poll_fd does not spin,
+      // and a wake that comes during the poll makes it readable again.
+      views_wake().clear();
+
       // A refresh only marks an area. Each view is drawn here, once, after
       // its posted work has run, however many refreshes that work asked
       // for.
@@ -1660,6 +1664,11 @@ namespace cycfi::elements
    void base_view::poll_asap()
    {
       views_wake().wake();
+   }
+
+   int poll_fd()
+   {
+      return views_wake().fd();
    }
 
    base_view::~base_view()

@@ -1804,6 +1804,11 @@ namespace cycfi::elements
       float dir = [[[NSUserDefaults standardUserDefaults] objectForKey:@"com.apple.swipescrolldirection"] boolValue]? +1.0f : -1.0f;
       return {dir, dir};
    }
+
+   int poll_fd()
+   {
+      return -1;
+   }
 }
 
 // A subview's native view: plain, and flipped like the Elements view, so

@@ -5,6 +5,27 @@ would otherwise have lived in commit bodies (commit messages are kept to a
 single subject line). Hashes are the post-rewrite short hashes on the branch
 named in the heading.
 
+## 2027-01-02 -- guidelines pass, and two build fixes (develop)
+
+**TL;DR:** The code pushed in c99f7c79 is brought to the coding
+guidelines, and develop builds again where CI failed on it: in a plugin
+on Linux, and in the headless tests with MSVC.
+
+- `6aaadc72`, `f1430a99`, `eaaebacc`, `528bf1a8`: form only. Long lines
+  wrapped and bodies put on their own line; the examples' and tests'
+  global names moved into namespaces; the long example mains and seven
+  long tests split. Headless Mac suite 676/676 cases.
+- `c620ad6f` With `ELEMENTS_HOST_IN_CONSUMER`, a consumer compiles the
+  host layer itself, but `host/common/include` was PRIVATE to the
+  library, so the X11 host's `<elements/host/wake_fd.hpp>` was not found
+  (CI "Embedded (Linux X11 ...)" in run 53268345164). The folder is now
+  INTERFACE too, only with that option. Linux X11 Cairo `test/embed`
+  builds and passes. Elements B34.
+- `308402eb` The Windows headers define `near` as a macro, so the lambda
+  `near` in `drop_inserter_edit_test.cpp` read as `auto = ...` under
+  MSVC. Renamed `nearly`. Not compiled with MSVC locally; CI checks it.
+  Elements B35.
+
 ## 2027-01-02 -- native GTK menu bars, and six fixes (develop)
 
 **TL;DR:** The GTK host gets a native menu bar, and a subject that throws

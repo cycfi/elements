@@ -23,13 +23,13 @@
 <text x="168.0" y="88.33333333333333" font-size="10.0" text-anchor="end">Direct2D (Windows MSVC x64)</text>
 <text x="192.0" y="88.33333333333333" font-size="10.0">pass</text>
 <rect x="0" y="95.0" width="174.0" height="18.0" fill="#555"/>
-<rect x="174.0" y="95.0" width="36.0" height="18.0" fill="#4c1"/>
+<rect x="174.0" y="95.0" width="36.0" height="18.0" fill="#e05d44"/>
 <text x="168.0" y="107.33333333333333" font-size="10.0" text-anchor="end">Embedded (Linux X11 Cairo)</text>
-<text x="192.0" y="107.33333333333333" font-size="10.0">pass</text>
+<text x="192.0" y="107.33333333333333" font-size="10.0">fail</text>
 <rect x="0" y="114.0" width="174.0" height="18.0" fill="#555"/>
-<rect x="174.0" y="114.0" width="36.0" height="18.0" fill="#4c1"/>
+<rect x="174.0" y="114.0" width="36.0" height="18.0" fill="#e05d44"/>
 <text x="168.0" y="126.33333333333333" font-size="10.0" text-anchor="end">Embedded (Linux X11 Skia)</text>
-<text x="192.0" y="126.33333333333333" font-size="10.0">pass</text>
+<text x="192.0" y="126.33333333333333" font-size="10.0">fail</text>
 <rect x="0" y="133.0" width="174.0" height="18.0" fill="#555"/>
 <rect x="174.0" y="133.0" width="36.0" height="18.0" fill="#4c1"/>
 <text x="168.0" y="145.33333333333334" font-size="10.0" text-anchor="end">Embedded (Windows Cairo)</text>
@@ -123,9 +123,9 @@
 <text x="915.0" y="50.333333333333336" font-size="10.0" text-anchor="end">Tests (headless, Ubuntu GCC)</text>
 <text x="939.0" y="50.333333333333336" font-size="10.0">pass</text>
 <rect x="687.0" y="57.0" width="234.0" height="18.0" fill="#555"/>
-<rect x="921.0" y="57.0" width="36.0" height="18.0" fill="#4c1"/>
+<rect x="921.0" y="57.0" width="36.0" height="18.0" fill="#e05d44"/>
 <text x="915.0" y="69.33333333333333" font-size="10.0" text-anchor="end">Tests (headless, Windows MSVC)</text>
-<text x="939.0" y="69.33333333333333" font-size="10.0">pass</text>
+<text x="939.0" y="69.33333333333333" font-size="10.0">fail</text>
 <rect x="687.0" y="76.0" width="234.0" height="18.0" fill="#555"/>
 <rect x="921.0" y="76.0" width="36.0" height="18.0" fill="#4c1"/>
 <text x="915.0" y="88.33333333333333" font-size="10.0" text-anchor="end">Tests (headless, macOS Clang) (ARM)</text>

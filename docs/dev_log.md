@@ -5,6 +5,29 @@ would otherwise have lived in commit bodies (commit messages are kept to a
 single subject line). Hashes are the post-rewrite short hashes on the branch
 named in the heading.
 
+## 2027-01-02 -- period test judged by its median lateness (develop)
+
+**TL;DR:** The view timer's period test no longer fails on a loaded
+machine: it checks that no run is early, the median lateness and drift,
+and only reports the late tail.
+
+- `6271666a` "view timer: a task repeated every 10 ms keeps its period"
+  failed under load on its 95% (1.5 ms) and worst (5 ms) bounds, which
+  measure the machine, not the timer (B21). Each run is now due a whole
+  number of periods from the first, skipping ahead past a slot already
+  gone, so a late run makes no other late; the warm-up and the 600 ms
+  startup stall are gone. Checked: no run early; median lateness under
+  5 ms; the last quarter's median less than 1 ms later than the first's.
+  Good runs' medians: Mac 0.06 to 0.13 ms, Linux 0.03 to 0.68 ms, Windows
+  up to 1.48 ms under 12 spin loops and 2.16 ms under 24. Broken runs
+  (`poll_asap` stubbed, so only the 60 or 64 Hz safety net polls, and the
+  pre-B20 low-resolution Windows alarm) gave 10.1 to 12.2 ms and failed
+  5/5 on every backend; runs 2 ms early and a 10 us drift a run failed
+  5/5. Good runs passed 10/10 idle and under 12 spin loops per backend on
+  all three platforms. Suites: Mac Quartz 623/623 and Skia 625/625,
+  Windows Direct2D and Skia 624/624, Linux x11 624/624, wayland 622/622,
+  gtk on x11 618/618, gtk on wayland 617/618 (B25). Elements B21.
+
 ## 2027-01-02 -- menu bar keys and window placement fixes (develop)
 
 **TL;DR:** A menu bar title with no menu open leaves Escape and Enter to

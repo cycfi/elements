@@ -46,7 +46,9 @@
 
 #include <ShellScalingAPI.h>
 #include <Windowsx.h>
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <map>
 
 #if defined(ARTIST_SKIA)
@@ -1133,15 +1135,24 @@ namespace cycfi::elements
       InvalidateRect(_view, &bounds, false);
    }
 
+   // Windows takes integer pixels. Clip the area to the window first, as
+   // the GTK host does: an unbounded or NaN extent would not convert, and
+   // left nothing to repaint. Round outward, so a fraction of a pixel at a
+   // scale such as 1.25 is repainted too.
    void base_view::refresh(rect area)
    {
-      auto scale = get_scale_for_window(_view);
-      RECT r;
-      r.left = area.left * scale;
-      r.right = area.right * scale;
-      r.top = area.top * scale;
-      r.bottom = area.bottom * scale;
-      InvalidateRect(_view, &r, false);
+      double const scale = get_scale_for_window(_view);
+      RECT c;
+      GetClientRect(_view, &c);
+      auto const s = [scale](float v) { return v * scale; };
+      double const l = std::floor(std::max(s(area.left), double(c.left)));
+      double const t = std::floor(std::max(s(area.top), double(c.top)));
+      double const r = std::ceil(std::min(s(area.right), double(c.right)));
+      double const b = std::ceil(std::min(s(area.bottom), double(c.bottom)));
+      if (!(r > l && b > t))   // empty, or NaN
+         return;
+      RECT pixels{LONG(l), LONG(t), LONG(r), LONG(b)};
+      InvalidateRect(_view, &pixels, false);
    }
 
    void base_view::accept_drop_types(mime_types const& types)

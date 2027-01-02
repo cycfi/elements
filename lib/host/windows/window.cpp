@@ -8,6 +8,7 @@
 
 #include "utils.hpp"
 #include <algorithm>
+#include <cmath>
 
 namespace elements = cycfi::elements;
 
@@ -112,29 +113,60 @@ namespace cycfi::elements
 
          // Unbounded limits (full_extent) do not fit a LONG; on x64 the
          // conversion gives LONG_MIN, and the window collapses. Keep the
-         // minimum within the monitor's work area, as the GTK host keeps it
-         // within the screen, and the maximum within what Win32 can size.
+         // minimum within the monitor's work area, frame and all, as the
+         // GTK host keeps it within the screen, and the maximum within what
+         // Win32 can size.
          MONITORINFO mi{sizeof(mi)};
          GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mi);
-         float const work_w = (mi.rcWork.right - mi.rcWork.left) / scale;
-         float const work_h = (mi.rcWork.bottom - mi.rcWork.top) / scale;
+         auto const& work = mi.rcWork;
+         float const work_w = (work.right - work.left - extra.x) / scale;
+         float const work_h = (work.bottom - work.top - extra.y) / scale;
          float const max_size = 32767 / scale;
          limits.min.x = std::min(limits.min.x, work_w);
          limits.min.y = std::min(limits.min.y, work_h);
          limits.max.x = std::min(limits.max.x, max_size);
          limits.max.y = std::min(limits.max.y, max_size);
 
-         auto w = ((r.right - r.left) - extra.x) / scale;
-         auto h = ((r.bottom - r.top) - extra.y) / scale;
+         // In whole pixels, a limit rounded up: at a scale such as 1.25 a
+         // limit may fall between pixels, and the window is then never
+         // smaller than the content's minimum, and holds its maximum whole.
+         auto pixels = [scale](float v)
+         {
+            return LONG(std::ceil(v * scale - 0.001f));
+         };
+         LONG const w = (r.right - r.left) - extra.x;
+         LONG const h = (r.bottom - r.top) - extra.y;
 
-         if (w > limits.max.x)
-            r.right = r.left + extra.x + (limits.max.x * scale);
-         if (w < limits.min.x)
-            r.right = r.left + extra.x + (limits.min.x * scale);
-         if (h > limits.max.y)
-            r.bottom = r.top + extra.y + (limits.max.y * scale);
-         if (h < limits.min.y)
-            r.bottom = r.top + extra.y + (limits.min.y * scale);
+         if (w > pixels(limits.max.x))
+            r.right = r.left + extra.x + pixels(limits.max.x);
+         if (w < pixels(limits.min.x))
+            r.right = r.left + extra.x + pixels(limits.min.x);
+         if (h > pixels(limits.max.y))
+            r.bottom = r.top + extra.y + pixels(limits.max.y);
+         if (h < pixels(limits.min.y))
+            r.bottom = r.top + extra.y + pixels(limits.min.y);
+      }
+
+      // A window with a title bar is kept within its monitor's work area,
+      // as macOS keeps one on its screen: none of it, the title bar and
+      // the bottom included, goes past the screen's edge or under the
+      // taskbar. A bare window is where it is put.
+      void keep_on_screen(HWND hwnd, RECT& frame)
+      {
+         if (!(GetWindowLongW(hwnd, GWL_STYLE) & WS_CAPTION))
+            return;
+         MONITORINFO mi{sizeof(mi)};
+         auto mon = MonitorFromRect(&frame, MONITOR_DEFAULTTONEAREST);
+         GetMonitorInfoW(mon, &mi);
+         auto const& work = mi.rcWork;
+         LONG const w = std::min(
+            frame.right - frame.left, work.right - work.left);
+         LONG const h = std::min(
+            frame.bottom - frame.top, work.bottom - work.top);
+         frame.left = std::clamp(frame.left, work.left, work.right - w);
+         frame.top = std::clamp(frame.top, work.top, work.bottom - h);
+         frame.right = frame.left + w;
+         frame.bottom = frame.top + h;
       }
 
       LRESULT CALLBACK handle_event(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam)
@@ -144,7 +176,7 @@ namespace cycfi::elements
          {
             case WM_CLOSE:
                ShowWindow(hwnd, SW_HIDE);
-               return on_close(info->wptr);
+               return on_close(info? info->wptr : nullptr);
 
             case WM_DPICHANGED:
                if (info)
@@ -286,11 +318,15 @@ namespace cycfi::elements
       ShowWindow(_window, SW_RESTORE);
    }
 
+   // The info is taken off the window first, so the messages it gets while
+   // it is destroyed find no window rather than one that is gone.
    window::~window()
    {
       detail::hide_menubar(_window);
-      delete get_window_info(_window);
-      DeleteObject(_window);
+      auto* info = get_window_info(_window);
+      SetWindowLongPtrW(_window, GWLP_USERDATA, 0);
+      delete info;
+      DestroyWindow(_window);
    }
 
    // The size is the content's, the client area, the frame left out, as
@@ -312,10 +348,11 @@ namespace cycfi::elements
       auto extra = window_frame_size(_window);
       RECT frame;
       GetWindowRect(_window, &frame);
-      frame.right = frame.left + extra.x + LONG(p.x * scale);
-      frame.bottom = frame.top + extra.y + LONG(p.y * scale);
+      frame.right = frame.left + extra.x + std::lround(p.x * scale);
+      frame.bottom = frame.top + extra.y + std::lround(p.y * scale);
       constrain_size(
          _window, frame, get_window_info(_window)->limits);
+      keep_on_screen(_window, frame);
 
       MoveWindow(
          _window, frame.left, frame.top,
@@ -332,6 +369,7 @@ namespace cycfi::elements
       GetWindowRect(_window, &frame);
       constrain_size(
          _window, frame, get_window_info(_window)->limits);
+      keep_on_screen(_window, frame);
 
       MoveWindow(
          _window, frame.left, frame.top,
@@ -361,7 +399,7 @@ namespace cycfi::elements
       GetWindowRect(_window, &frame);
 
       MoveWindow(
-         _window, p.x * scale, p.y * scale,
+         _window, std::lround(p.x * scale), std::lround(p.y * scale),
          frame.right - frame.left,
          frame.bottom - frame.top,
          true // repaint

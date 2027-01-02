@@ -10,6 +10,7 @@
 #include <elements/window.hpp>
 #include <elements/view.hpp>
 #include <chrono>
+#include <cmath>
 #include <thread>
 
 using namespace cycfi::elements;
@@ -40,10 +41,21 @@ namespace
          pump();
    }
 
+   // Windows sizes a window in whole pixels: at a scale such as 1.25 a
+   // size may fall between two, and comes within a pixel.
+   bool same_size(point a, point b)
+   {
+#if defined(ELEMENTS_HOST_UI_LIBRARY_WIN32)
+      return std::abs(a.x - b.x) < 1 && std::abs(a.y - b.y) < 1;
+#else
+      return a == b;
+#endif
+   }
+
    bool size_is(window const& w, point p)
    {
-      settled([&] { return w.size() == p; });
-      return w.size() == p;
+      settled([&] { return same_size(w.size(), p); });
+      return same_size(w.size(), p);
    }
 
    bool position_is(window const& w, point p)
@@ -108,6 +120,34 @@ TEST_CASE("window page: the styles", "[window_page]")
    CHECK(window::standard == (window::with_title | window::closable
       | window::miniaturizable | window::resizable));
 }
+
+#if defined(_WIN32)
+TEST_CASE("window page: a window is gone once destroyed", "[window_page]")
+{
+   HWND hwnd = nullptr;
+   {
+      window win("Gone", window::standard, rect{20, 20, 220, 170});
+      hwnd = win.host();
+      CHECK(IsWindow(hwnd));
+   }
+   CHECK(!IsWindow(hwnd));
+}
+
+TEST_CASE("window page: a titled window stays on its screen", "[window_page]")
+{
+   window win{"", window::standard, rect{20, 20, 340, 260}};
+   win.size({20000, 20000});
+   RECT frame;
+   GetWindowRect(win.host(), &frame);
+   MONITORINFO mi{sizeof(mi)};
+   GetMonitorInfoW(
+      MonitorFromWindow(win.host(), MONITOR_DEFAULTTONEAREST), &mi);
+   CHECK(frame.left >= mi.rcWork.left);
+   CHECK(frame.top >= mi.rcWork.top);
+   CHECK(frame.right <= mi.rcWork.right);
+   CHECK(frame.bottom <= mi.rcWork.bottom);
+}
+#endif
 
 TEST_CASE("window page: example", "[window_page]")
 {

@@ -25,6 +25,14 @@ on Linux, and in the headless tests with MSVC.
   `near` in `drop_inserter_edit_test.cpp` read as `auto = ...` under
   MSVC. Renamed `nearly`. Not compiled with MSVC locally; CI checks it.
   Elements B35.
+- `3922f2a8`, `08c0de8a`: form only. Ten more long tests split, and the
+  drop inserter tests share one fixture, `test/drop_test_support.hpp`.
+- `af3d14d4` Two Win32 window tests in `window_test.cpp` were guarded by
+  `_WIN32`, so a headless Windows build compiled them too, where
+  `win.host()` is not an `HWND` (CI "Tests (headless, Windows MSVC)",
+  run 53282603916; B35 had hidden it). They are guarded by
+  `ELEMENTS_HOST_UI_LIBRARY_WIN32` now. Headless with this tree: Windows
+  MSVC and Linux GCC 690/690 cases. Elements B37.
 
 ## 2027-01-02 -- native GTK menu bars, and six fixes (develop)
 

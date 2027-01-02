@@ -418,99 +418,157 @@ TEST_CASE("submenu: keys open a submenu on its first item", "[submenu]")
    CHECK(!f.deep->is_selected());
 }
 
-TEST_CASE("submenu: random keys keep the menus consistent", "[submenu]")
+namespace
 {
-   key_code const keys[] = {
-      key_code::up, key_code::down, key_code::left, key_code::right,
-      key_code::enter, key_code::escape
-   };
-   char const* const names[] = {"Up", "Down", "Left", "Right", "Enter", "Esc"};
-
-   for (unsigned seed : {1u, 2u, 3u, 4u})
+   // Random keys on the deep menus, each step checked.
+   struct random_keys : deep_fixture
    {
-      deep_fixture f;
-      auto& v = f.tv.view_;
-      std::mt19937 rng{seed};
-      std::string log;
+      explicit random_keys(unsigned seed_);
 
-      click(v, center(bounds_of(v, *f.file)));
-      for (int step = 0; step != 400; ++step)
-      {
-         auto const ki = rng() % 6;
-         auto const before_open = f.open();
-         auto const* before_top = f.top();
-         bool const leaf_pick = keys[ki] == key_code::enter && before_top
-            && f.selected(*before_top) == 1
-            && (*before_top == f.edit_g
-               || (f.selected(f.file_g) == 1 && !f.recent->is_selected())
-               || before_top == &f.deep_g
-               || (before_top == &f.recent_g && f.alpha->is_selected()));
-         auto const picks_before = f.picks;
+      void run();
+      void step_once();
+      void open_file();
+      void press(key_code k);
+      bool on_plain_item() const;
+      void check_one_selected() const;
+      void check_chain(int now) const;
+      void check_first_item(
+         int now, int before, group const* before_top) const;
 
-         v.key(key_info{keys[ki], key_action::press, 0});
-         settle(v);
-         log += names[ki];
-         log += ' ';
+      view&          v;
+      std::mt19937   rng;
+      unsigned       seed;
+      int            step = 0;
+      std::string    log;
+   };
 
-         INFO("seed " << seed << ", step " << step << ": " << log);
+   random_keys::random_keys(unsigned seed_)
+    : v{tv.view_}
+    , rng{seed_}
+    , seed{seed_}
+   {}
 
-         // At most one item selected in each menu.
-         REQUIRE(f.selected(f.bar_g) <= 1);
-         REQUIRE(f.selected(f.file_g) <= 1);
-         REQUIRE(f.selected(f.recent_g) <= 1);
-         REQUIRE(f.selected(f.deep_g) <= 1);
-         REQUIRE(f.selected(f.edit_g) <= 1);
-
-         // The menus open are a chain from one bar title.
-         auto const open = f.open();
-         REQUIRE(open >= 0);
-         REQUIRE(open <= 3);
-         if (open > 0)
-            REQUIRE((f.file->is_selected() || f.edit->is_selected()));
-         if (open >= 2)
-            REQUIRE((f.file->is_selected() && f.recent->is_selected()));
-         if (open == 3)
-            REQUIRE(f.deep->is_selected());
-
-         // A submenu the keys open starts on its first item; a menu the
-         // keys move to across the bar starts on none, as a click does.
-         if (open > before_open && before_open > 0)
-            REQUIRE(f.selected(*f.top()) == 1);
-         else if (open == before_open && open == 1 && f.top() != before_top)
-            REQUIRE(f.selected(*f.top()) == 0);
-
-         // Enter on a plain item picks it once and closes every menu.
-         if (leaf_pick)
-         {
-            REQUIRE(f.picks == picks_before + 1);
-            REQUIRE(open == 0);
-         }
-
-         // The keys reach the menu on top: Down selects in it.
-         if (open > 0 && step % 20 == 0)
-         {
-            v.key(key_info{key_code::down, key_action::press, 0});
-            settle(v);
-            log += "(Down) ";
-            REQUIRE(f.selected(*f.top()) == 1);
-         }
-
-         // Closed, start again.
-         if (open == 0 && step % 7 == 0)
-         {
-            click(v, center(bounds_of(v, *f.file)));
-            log += "(File) ";
-         }
-      }
+   void random_keys::run()
+   {
+      open_file();
+      for (step = 0; step != 400; ++step)
+         step_once();
 
       // Escape, enough times, closes them all.
       for (int i = 0; i != 4; ++i)
-      {
-         v.key(key_info{key_code::escape, key_action::press, 0});
-         settle(v);
-      }
-      CHECK(f.open() == 0);
+         press(key_code::escape);
+      CHECK(open() == 0);
    }
+
+   void random_keys::open_file()
+   {
+      click(v, center(bounds_of(v, *file)));
+   }
+
+   void random_keys::press(key_code k)
+   {
+      v.key(key_info{k, key_action::press, 0});
+      settle(v);
+   }
+
+   void random_keys::step_once()
+   {
+      static key_code const keys[] = {
+         key_code::up, key_code::down, key_code::left, key_code::right,
+         key_code::enter, key_code::escape
+      };
+      static char const* const names[] =
+         {"Up ", "Down ", "Left ", "Right ", "Enter ", "Esc "};
+
+      auto const ki = rng() % 6;
+      auto const before = open();
+      auto const* before_top = top();
+      bool const picks_one = keys[ki] == key_code::enter && on_plain_item();
+      auto const picks_before = picks;
+
+      press(keys[ki]);
+      log += names[ki];
+      INFO("seed " << seed << ", step " << step << ": " << log);
+
+      auto const now = open();
+      check_one_selected();
+      check_chain(now);
+      check_first_item(now, before, before_top);
+
+      // Enter on a plain item picks it once and closes every menu.
+      if (picks_one)
+      {
+         REQUIRE(picks == picks_before + 1);
+         REQUIRE(now == 0);
+      }
+
+      // The keys reach the menu on top: Down selects in it.
+      if (now > 0 && step % 20 == 0)
+      {
+         press(key_code::down);
+         log += "(Down) ";
+         REQUIRE(selected(*top()) == 1);
+      }
+
+      // Closed, start again.
+      if (now == 0 && step % 7 == 0)
+      {
+         open_file();
+         log += "(File) ";
+      }
+   }
+
+   // An item with no submenu is selected in the menu on top.
+   bool random_keys::on_plain_item() const
+   {
+      auto const* g = top();
+      if (!g || selected(*g) != 1)
+         return false;
+      return *g == edit_g
+         || (selected(file_g) == 1 && !recent->is_selected())
+         || g == &deep_g
+         || (g == &recent_g && alpha->is_selected());
+   }
+
+   // At most one item is selected in each menu.
+   void random_keys::check_one_selected() const
+   {
+      REQUIRE(selected(bar_g) <= 1);
+      REQUIRE(selected(file_g) <= 1);
+      REQUIRE(selected(recent_g) <= 1);
+      REQUIRE(selected(deep_g) <= 1);
+      REQUIRE(selected(edit_g) <= 1);
+   }
+
+   // The menus open are a chain from one bar title.
+   void random_keys::check_chain(int now) const
+   {
+      REQUIRE(now >= 0);
+      REQUIRE(now <= 3);
+      if (now > 0)
+         REQUIRE((file->is_selected() || edit->is_selected()));
+      if (now >= 2)
+         REQUIRE((file->is_selected() && recent->is_selected()));
+      if (now == 3)
+         REQUIRE(deep->is_selected());
+   }
+
+   // A submenu the keys open starts on its first item; a menu the keys
+   // move to across the bar starts on none, as a click does.
+   void random_keys::check_first_item(
+      int now, int before, group const* before_top) const
+   {
+      if (now > before && before > 0)
+         REQUIRE(selected(*top()) == 1);
+      else if (now == before && now == 1 && top() != before_top)
+         REQUIRE(selected(*top()) == 0);
+   }
+}
+
+TEST_CASE("submenu: random keys keep the menus consistent", "[submenu]")
+{
+   for (unsigned seed : {1u, 2u, 3u, 4u})
+      random_keys{seed}.run();
 }
 
 namespace

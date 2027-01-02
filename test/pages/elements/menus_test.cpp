@@ -60,6 +60,8 @@ namespace
    constexpr int action_mods = mod_action | mod_control;
 #endif
 
+   auto const cmd_f = shortcut_key{key_code::f, mod_action};
+
    // A menu button of one item, Alpha, with `sk` for its shortcut.
    auto one_item_menu(shortcut_key sk, int& count)
    {
@@ -72,39 +74,23 @@ namespace
 
    std::shared_ptr<basic_popup_menu_element> menu_of(view& v)
    {
-      return std::dynamic_pointer_cast<basic_popup_menu_element>(v.layers().back());
+      return std::dynamic_pointer_cast<basic_popup_menu_element>(
+         v.layers().back());
    }
 
+   // A menu button of three items: Alpha, with a shortcut, Beta and Gamma.
    struct fixture
    {
-      fixture(menu_position pos = menu_position::bottom_right, point at = {20, 20})
-       : tv{extent{400, 300}}
-      {
-         open(tv);
-         btn = share(button_menu("Menu", pos));
-         auto a_ = share(menu_item("Alpha", shortcut_key{key_code::f, mod_action}));
-         auto b_ = share(menu_item("Beta"));
-         auto c_ = share(menu_item("Gamma"));
-         a = a_; b = b_; c = c_;
-         a->on_click = [this]{ ++clicked_a; };
-         b->on_click = [this]{ ++clicked_b; };
-         c->is_enabled = [this]{ return gamma_enabled; };
-         btn->menu(hsize(150, layer(vtile(hold(a_), hold(b_), hold(c_)), panel{})));
-         tv.view_.content(
-            margin({at.x, at.y, 0, 0}, align_left_top(hsize(100, hold(btn)))),
-            box(bkd_color)
-         );
-         tv.view_.layout();
-         tv.draw();
-      }
+      fixture(
+         menu_position pos = menu_position::bottom_right
+       , point at = {20, 20});
 
-      void open_menu()
-      {
-         click(tv.view_, {at_btn().x, at_btn().y});
-         wait(tv.view_); wait(tv.view_);
-      }
+      void open_menu();
+      void click_and_wait(point at);
+      void settle();
 
       point at_btn() const { return {30, 30}; }
+      point on_beta();
 
       test_view tv;
       decltype(share(button_menu("x"))) btn;
@@ -112,112 +98,72 @@ namespace
       int clicked_a = 0, clicked_b = 0;
       bool gamma_enabled = true;
    };
+
+   fixture::fixture(menu_position pos, point at)
+    : tv{extent{400, 300}}
+   {
+      open(tv);
+      btn = share(button_menu("Menu", pos));
+      auto a_ = share(
+         menu_item("Alpha", shortcut_key{key_code::f, mod_action}));
+      auto b_ = share(menu_item("Beta"));
+      auto c_ = share(menu_item("Gamma"));
+      a = a_; b = b_; c = c_;
+      a->on_click = [this]{ ++clicked_a; };
+      b->on_click = [this]{ ++clicked_b; };
+      c->is_enabled = [this]{ return gamma_enabled; };
+      auto items = vtile(hold(a_), hold(b_), hold(c_));
+      btn->menu(hsize(150, layer(items, panel{})));
+      tv.view_.content(
+         margin({at.x, at.y, 0, 0}, align_left_top(hsize(100, hold(btn)))),
+         box(bkd_color)
+      );
+      tv.view_.layout();
+      tv.draw();
+   }
+
+   void fixture::open_menu()
+   {
+      click_and_wait(at_btn());
+   }
+
+   void fixture::click_and_wait(point at)
+   {
+      click(tv.view_, at);
+      settle();
+   }
+
+   void fixture::settle()
+   {
+      wait(tv.view_);
+      wait(tv.view_);
+   }
+
+   // The middle of the open menu: on Beta, the second of its three.
+   point fixture::on_beta()
+   {
+      auto m = menu_of(tv.view_)->bounds();
+      return {m.left + 30, m.top + m.height() / 2};
+   }
 }
 
-TEST_CASE("menus page: probe", "[menus_page]")
+TEST_CASE("menus page: a menu opens below its button", "[menus_page]")
 {
-   SECTION("open below")
-   {
-      fixture f;
-      f.open_menu();
-      auto m = menu_of(f.tv.view_);
-      REQUIRE(m);
-      INFO(m->bounds().left << " " << m->bounds().top);
-      CHECK(f.btn->value());
-      CHECK(m->bounds().top >= 20);
-   }
-   SECTION("keys")
-   {
-      fixture f;
-      f.open_menu();
-      CHECK(press(f.tv.view_, key_code::down));
-      CHECK(f.a->is_selected());
-      CHECK(press(f.tv.view_, key_code::down));
-      CHECK(f.b->is_selected());
-      CHECK(press(f.tv.view_, key_code::enter));
-      wait(f.tv.view_); wait(f.tv.view_);
-      CHECK(f.clicked_b == 1);
-      CHECK(!menu_of(f.tv.view_));
-      CHECK(!f.btn->value());
-   }
-   SECTION("shortcut while open")
-   {
-      fixture f;
-      f.open_menu();
-      press(f.tv.view_, key_code::f, action_mods);
-      wait(f.tv.view_); wait(f.tv.view_);
-      CHECK(f.clicked_a == 1);
-   }
-   SECTION("shortcut while closed")
-   {
-      fixture f;
-      press(f.tv.view_, key_code::f, action_mods);
-      wait(f.tv.view_);
-      CHECK(f.clicked_a == 1);
-   }
-   SECTION("press, drag and release on an item")
-   {
-      fixture f;
-      f.tv.view_.click(left(f.at_btn(), true));
-      wait(f.tv.view_); wait(f.tv.view_);
-      auto m = menu_of(f.tv.view_);
-      REQUIRE(m);
-      auto b = m->bounds();
-      auto on_beta = point{b.left + 30, b.top + b.height() / 2};
-      f.tv.view_.drag(left(on_beta, true));
-      f.tv.view_.click(left(on_beta, false));
-      wait(f.tv.view_); wait(f.tv.view_);
-      CHECK(f.clicked_b == 1);
-      CHECK(!menu_of(f.tv.view_));
-   }
-   SECTION("a quick click on an item acts once")
-   {
-      // The press and the release reach the view before it polls, as on
-      // a host that dispatches every pending event first.
-      fixture f;
-      f.open_menu();
-      auto m = menu_of(f.tv.view_);
-      REQUIRE(m);
-      auto b = m->bounds();
-      click(f.tv.view_, {b.left + 30, b.top + b.height() / 2});
-      wait(f.tv.view_); wait(f.tv.view_);
-      CHECK(f.clicked_b == 1);
-      CHECK(!menu_of(f.tv.view_));
-   }
-   SECTION("escape closes")
-   {
-      fixture f;
-      f.open_menu();
-      CHECK(press(f.tv.view_, key_code::down));
-      CHECK(press(f.tv.view_, key_code::escape));
-      wait(f.tv.view_); wait(f.tv.view_);
-      CHECK(!menu_of(f.tv.view_));
-      CHECK(f.clicked_a == 0);
-   }
-   SECTION("click outside closes")
-   {
-      fixture f;
-      f.open_menu();
-      click(f.tv.view_, {380, 280});
-      wait(f.tv.view_); wait(f.tv.view_);
-      CHECK(!menu_of(f.tv.view_));
-      CHECK(!f.btn->value());
-   }
-   SECTION("all disabled, down")
-   {
-      fixture f;
-      f.a->is_enabled = []{ return false; };
-      f.b->is_enabled = []{ return false; };
-      f.gamma_enabled = false;
-      f.open_menu();
-      press(f.tv.view_, key_code::down);
-      CHECK(true);
-   }
+   fixture f;
+   f.open_menu();
+   auto m = menu_of(f.tv.view_);
+   REQUIRE(m);
+   INFO(m->bounds().left << " " << m->bounds().top);
+   CHECK(f.btn->value());
+   CHECK(m->bounds().top >= 20);
+}
+
+TEST_CASE("menus page: a menu is kept inside the view", "[menus_page]")
+{
    SECTION("near the bottom: above")
    {
       fixture f{menu_position::bottom_right, {20, 260}};
-      click(f.tv.view_, {30, 270});
-      wait(f.tv.view_); wait(f.tv.view_);
+      f.click_and_wait({30, 270});
       auto m = menu_of(f.tv.view_);
       REQUIRE(m);
       CHECK(m->bounds().bottom <= 260);
@@ -226,21 +172,112 @@ TEST_CASE("menus page: probe", "[menus_page]")
    SECTION("near the right: moved left")
    {
       fixture f{menu_position::bottom_right, {340, 20}};
-      click(f.tv.view_, {350, 30});
-      wait(f.tv.view_); wait(f.tv.view_);
+      f.click_and_wait({350, 30});
       auto m = menu_of(f.tv.view_);
       REQUIRE(m);
       CHECK(m->bounds().right == view_bounds(f.tv.view_).right);
    }
 }
 
-TEST_CASE("menus page: hotkeys", "[menus_page]")
+TEST_CASE("menus page: keys", "[menus_page]")
 {
-   auto const cmd_f = shortcut_key{key_code::f, mod_action};
+   fixture f;
+   auto& v = f.tv.view_;
+
+   SECTION("down selects, enter picks")
+   {
+      f.open_menu();
+      CHECK(press(v, key_code::down));
+      CHECK(f.a->is_selected());
+      CHECK(press(v, key_code::down));
+      CHECK(f.b->is_selected());
+      CHECK(press(v, key_code::enter));
+      f.settle();
+      CHECK(f.clicked_b == 1);
+      CHECK(!menu_of(v));
+      CHECK(!f.btn->value());
+   }
+   SECTION("escape closes")
+   {
+      f.open_menu();
+      CHECK(press(v, key_code::down));
+      CHECK(press(v, key_code::escape));
+      f.settle();
+      CHECK(!menu_of(v));
+      CHECK(f.clicked_a == 0);
+   }
+   SECTION("all disabled, down")
+   {
+      f.a->is_enabled = []{ return false; };
+      f.b->is_enabled = []{ return false; };
+      f.gamma_enabled = false;
+      f.open_menu();
+      press(v, key_code::down);
+      CHECK(true);
+   }
+}
+
+TEST_CASE("menus page: a shortcut works open or closed", "[menus_page]")
+{
+   fixture f;
+
+   SECTION("while open")
+   {
+      f.open_menu();
+      press(f.tv.view_, key_code::f, action_mods);
+      f.settle();
+      CHECK(f.clicked_a == 1);
+   }
+   SECTION("while closed")
+   {
+      press(f.tv.view_, key_code::f, action_mods);
+      wait(f.tv.view_);
+      CHECK(f.clicked_a == 1);
+   }
+}
+
+TEST_CASE("menus page: the mouse", "[menus_page]")
+{
+   fixture f;
+   auto& v = f.tv.view_;
+
+   SECTION("press, drag and release on an item")
+   {
+      v.click(left(f.at_btn(), true));
+      f.settle();
+      REQUIRE(menu_of(v));
+      auto at = f.on_beta();
+      v.drag(left(at, true));
+      v.click(left(at, false));
+      f.settle();
+      CHECK(f.clicked_b == 1);
+      CHECK(!menu_of(v));
+   }
+   SECTION("a quick click on an item acts once")
+   {
+      // The press and the release reach the view before it polls, as on
+      // a host that dispatches every pending event first.
+      f.open_menu();
+      REQUIRE(menu_of(v));
+      f.click_and_wait(f.on_beta());
+      CHECK(f.clicked_b == 1);
+      CHECK(!menu_of(v));
+   }
+   SECTION("click outside closes")
+   {
+      f.open_menu();
+      f.click_and_wait({380, 280});
+      CHECK(!menu_of(v));
+      CHECK(!f.btn->value());
+   }
+}
+
+TEST_CASE("menus page: hotkeys held back", "[menus_page]")
+{
+   fixture f;
 
    SECTION("blocked by a modal")
    {
-      fixture f;
       f.tv.view_.add(share(ui_block()));
       wait(f.tv.view_);
       press(f.tv.view_, key_code::f, action_mods);
@@ -248,98 +285,110 @@ TEST_CASE("menus page: hotkeys", "[menus_page]")
    }
    SECTION("not a disabled item")
    {
-      fixture f;
       f.a->is_enabled = []{ return false; };
       CHECK(!press(f.tv.view_, key_code::f, action_mods));
       CHECK(f.clicked_a == 0);
    }
+}
+
+TEST_CASE("menus page: hotkeys reach only what is shown", "[menus_page]")
+{
+   test_view tv{extent{400, 300}};
+   open(tv);
+   auto& v = tv.view_;
+
    SECTION("not a hidden menu")
    {
-      test_view tv{extent{400, 300}};
-      open(tv);
       int n = 0;
       auto h = share(hidable(hold(one_item_menu(cmd_f, n))));
       h->is_hidden = true;
-      tv.view_.content(hold(h), box(bkd_color));
-      tv.view_.layout();
-      press(tv.view_, key_code::f, action_mods);
+      v.content(hold(h), box(bkd_color));
+      v.layout();
+      press(v, key_code::f, action_mods);
       CHECK(n == 0);
       h->is_hidden = false;
-      press(tv.view_, key_code::f, action_mods);
+      press(v, key_code::f, action_mods);
       CHECK(n == 1);
    }
    SECTION("only the selected page of a deck")
    {
-      test_view tv{extent{400, 300}};
-      open(tv);
-      int n1 = 0, n2 = 0;
-      auto d = share(deck(hold(one_item_menu(cmd_f, n1)), hold(one_item_menu(cmd_f, n2))));
-      tv.view_.content(hold(d), box(bkd_color));
-      tv.view_.layout();
+      int n1 = 0;
+      int n2 = 0;
+      auto first = one_item_menu(cmd_f, n1);
+      auto second = one_item_menu(cmd_f, n2);
+      auto d = share(deck(hold(first), hold(second)));
+      v.content(hold(d), box(bkd_color));
+      v.layout();
       d->select(1);
-      press(tv.view_, key_code::f, action_mods);
+      press(v, key_code::f, action_mods);
       CHECK(n1 == 0);
       CHECK(n2 == 1);
    }
-   SECTION("the focus first, then the first in order")
-   {
-      test_view tv{extent{400, 300}};
-      open(tv);
-      int first = 0, second = 0, sel_all = 0;
-      auto cmd_a = shortcut_key{key_code::a, mod_action};
-      auto [box_, tbox] = input_box("text");
-      auto first_menu = one_item_menu(cmd_f, first);
-      auto second_menu = one_item_menu(cmd_f, second);
-      auto a_menu = one_item_menu(cmd_a, sel_all);
-      tv.view_.content(
-         htile(
-            vtile(hold(first_menu), hold(a_menu)),
-            vtile(box_, hold(second_menu))
-         ),
-         box(bkd_color)
-      );
-      tv.view_.layout();
-      tv.draw();
+}
 
-      // Into the text box.
-      click(tv.view_, {300, 10});
-      wait(tv.view_);
+TEST_CASE("menus page: hotkeys go to the focus, then the first in order"
+ , "[menus_page]")
+{
+   test_view tv{extent{400, 300}};
+   open(tv);
+   int first = 0;
+   int second = 0;
+   int sel_all = 0;
+   auto cmd_a = shortcut_key{key_code::a, mod_action};
+   auto [box_, tbox] = input_box("text");
+   auto first_menu = one_item_menu(cmd_f, first);
+   auto second_menu = one_item_menu(cmd_f, second);
+   auto a_menu = one_item_menu(cmd_a, sel_all);
+   tv.view_.content(
+      htile(
+         vtile(hold(first_menu), hold(a_menu)),
+         vtile(box_, hold(second_menu))
+      ),
+      box(bkd_color)
+   );
+   tv.view_.layout();
+   tv.draw();
 
-      // The text box takes Select All itself.
-      press(tv.view_, key_code::a, action_mods);
-      CHECK(sel_all == 0);
+   // Into the text box.
+   click(tv.view_, {300, 10});
+   wait(tv.view_);
 
-      // Nothing in the focus takes the key: the first menu does.
-      press(tv.view_, key_code::f, action_mods);
-      CHECK(first == 1);
-      CHECK(second == 0);
-   }
-   SECTION("only the elements that take hotkeys are asked")
-   {
-      // A list of 10000 cells: a key goes to the cells it holds, not to
-      // the others, which it would have to make.
-      int composed = 0;
-      auto cp = basic_vcell_composer(10000,
-         [&](std::size_t i) -> element_ptr
-         {
-            ++composed;
-            return share(label("Item " + std::to_string(i)));
-         });
-      int n = 0;
-      test_view tv{extent{400, 300}};
-      open(tv);
-      tv.view_.content(
-         vtile(hold(one_item_menu(cmd_f, n)), vsize(200, vscroller(list(cp)))),
-         box(bkd_color)
-      );
-      tv.view_.layout();
-      tv.draw();
-      auto before = composed;
-      press(tv.view_, key_code::g, action_mods);
-      CHECK(composed == before);
-      press(tv.view_, key_code::f, action_mods);
-      CHECK(n == 1);
-   }
+   // The text box takes Select All itself.
+   press(tv.view_, key_code::a, action_mods);
+   CHECK(sel_all == 0);
+
+   // Nothing in the focus takes the key: the first menu does.
+   press(tv.view_, key_code::f, action_mods);
+   CHECK(first == 1);
+   CHECK(second == 0);
+}
+
+TEST_CASE("menus page: hotkeys ask only the elements that take them"
+ , "[menus_page]")
+{
+   // A list of 10000 cells: a key goes to the cells it holds, not to the
+   // others, which it would have to make.
+   int composed = 0;
+   auto cp = basic_vcell_composer(10000,
+      [&](std::size_t i) -> element_ptr
+      {
+         ++composed;
+         return share(label("Item " + std::to_string(i)));
+      });
+   int n = 0;
+   test_view tv{extent{400, 300}};
+   open(tv);
+   tv.view_.content(
+      vtile(hold(one_item_menu(cmd_f, n)), vsize(200, vscroller(list(cp)))),
+      box(bkd_color)
+   );
+   tv.view_.layout();
+   tv.draw();
+   auto before = composed;
+   press(tv.view_, key_code::g, action_mods);
+   CHECK(composed == before);
+   press(tv.view_, key_code::f, action_mods);
+   CHECK(n == 1);
 }
 
 TEST_CASE("menus page: the menu bar snippet", "[menus_page]")

@@ -58,68 +58,77 @@ namespace
    }
 }
 
-TEST_CASE("dialogs page: keys", "[dialogs_page]")
+TEST_CASE("dialogs page: dialog1, Enter is OK", "[dialogs_page]")
 {
-   SECTION("dialog1: Enter is OK")
+   test_view tv{extent{500, 400}};
+   open(tv);
+   int ok = 0;
+   auto d = dialog1(tv.view_, label("Hello"), [&]{ ++ok; });
+   show(tv, d);
+   REQUIRE(is_open(tv.view_, d));
+   press(tv.view_, key_code::escape);           // the modal takes it
+   wait(tv.view_, 1ms);
+   CHECK(is_open(tv.view_, d));
+   CHECK(ok == 0);
+   CHECK(press(tv.view_, key_code::enter));
+   wait(tv.view_, 1ms);
+   wait(tv.view_, 1ms);
+   CHECK(ok == 1);
+   CHECK(!is_open(tv.view_, d));
+}
+
+TEST_CASE("dialogs page: dialog2, Enter is OK and Escape is Cancel"
+ , "[dialogs_page]")
+{
+   for (auto k : {key_code::enter, key_code::escape})
    {
       test_view tv{extent{500, 400}};
       open(tv);
       int ok = 0;
-      auto d = dialog1(tv.view_, label("Hello"), [&]{ ++ok; });
+      int cancel = 0;
+      auto d = dialog2(
+         tv.view_, label("Hello"), [&]{ ++ok; }, [&]{ ++cancel; });
       show(tv, d);
-      REQUIRE(is_open(tv.view_, d));
-      press(tv.view_, key_code::escape);       // the modal takes it
+      CHECK(press(tv.view_, k));
       wait(tv.view_, 1ms);
-      CHECK(is_open(tv.view_, d));
-      CHECK(ok == 0);
-      CHECK(press(tv.view_, key_code::enter));
-      wait(tv.view_, 1ms); wait(tv.view_, 1ms);
-      CHECK(ok == 1);
+      wait(tv.view_, 1ms);
+      CHECK(ok == (k == key_code::enter));
+      CHECK(cancel == (k == key_code::escape));
       CHECK(!is_open(tv.view_, d));
    }
-   SECTION("dialog2: Enter is OK, Escape is Cancel")
-   {
-      for (auto k : {key_code::enter, key_code::escape})
-      {
-         test_view tv{extent{500, 400}};
-         open(tv);
-         int ok = 0, cancel = 0;
-         auto d = dialog2(tv.view_, label("Hello"), [&]{ ++ok; }, [&]{ ++cancel; });
-         show(tv, d);
-         CHECK(press(tv.view_, k));
-         wait(tv.view_, 1ms); wait(tv.view_, 1ms);
-         CHECK(ok == (k == key_code::enter));
-         CHECK(cancel == (k == key_code::escape));
-         CHECK(!is_open(tv.view_, d));
-      }
-   }
-   SECTION("dialog2r: both keys are Cancel")
-   {
-      for (auto k : {key_code::enter, key_code::escape})
-      {
-         test_view tv{extent{500, 400}};
-         open(tv);
-         int ok = 0, cancel = 0;
-         auto d = dialog2r(tv.view_, label("Hello"), [&]{ ++ok; }, [&]{ ++cancel; });
-         show(tv, d);
-         CHECK(press(tv.view_, k));
-         wait(tv.view_, 1ms); wait(tv.view_, 1ms);
-         CHECK(ok == 0);
-         CHECK(cancel == 1);
-         CHECK(!is_open(tv.view_, d));
-      }
-   }
-   SECTION("dialog0: no keys")
+}
+
+TEST_CASE("dialogs page: dialog2r, both keys are Cancel"
+ , "[dialogs_page]")
+{
+   for (auto k : {key_code::enter, key_code::escape})
    {
       test_view tv{extent{500, 400}};
       open(tv);
-      auto d = dialog0(label("Hello"));
+      int ok = 0;
+      int cancel = 0;
+      auto d = dialog2r(
+         tv.view_, label("Hello"), [&]{ ++ok; }, [&]{ ++cancel; });
       show(tv, d);
-      press(tv.view_, key_code::enter);
-      press(tv.view_, key_code::escape);
+      CHECK(press(tv.view_, k));
       wait(tv.view_, 1ms);
-      CHECK(is_open(tv.view_, d));
+      wait(tv.view_, 1ms);
+      CHECK(ok == 0);
+      CHECK(cancel == 1);
+      CHECK(!is_open(tv.view_, d));
    }
+}
+
+TEST_CASE("dialogs page: dialog0 takes no keys", "[dialogs_page]")
+{
+   test_view tv{extent{500, 400}};
+   open(tv);
+   auto d = dialog0(label("Hello"));
+   show(tv, d);
+   press(tv.view_, key_code::enter);
+   press(tv.view_, key_code::escape);
+   wait(tv.view_, 1ms);
+   CHECK(is_open(tv.view_, d));
 }
 
 TEST_CASE("dialogs page: buttons", "[dialogs_page]")

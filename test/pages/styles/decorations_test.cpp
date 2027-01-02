@@ -64,65 +64,68 @@ TEST_CASE("decorations page: claims", "[decorations_page]")
 }
 
 #if !defined(ARTIST_RECORDING)
-TEST_CASE("decorations page: figures", "[decorations_page]")
+namespace
 {
+   template <typename E>
+   void save_figure(E&& content, char const* name)
    {
       test_view tv{extent{600, 200}, 2};
       open(tv);
       tv.view_.content(
-         align_left_top(
-            vtile(
-               htile(
-                  sample("box", box(colors::royal_blue)),
-                  sample("rbox", rbox(colors::royal_blue, 8)),
-                  sample("panel", panel{}),
-                  sample("frame", frame{}),
-                  sample("title_bar", title_bar{})
-               ),
-               htile(
-                  sample("frame(color)", frame{colors::gold, 2, 6}),
-                  sample("icon", align_center_middle(icon{icons::attention, 2})),
-                  sample("draw", draw([](context const& ctx)
-                     {
-                        auto& c = ctx.canvas;
-                        c.begin_path();
-                        c.add_circle({center_point(ctx.bounds), 25});
-                        c.fill_style(colors::light_sea_green);
-                        c.fill();
-                     }))
-               )
-            )
-         ),
+         align_left_top(std::forward<E>(content)),
          box(bkd_color)
       );
       tv.view_.layout();
       tv.draw();
-      tv.img.save_png(std::string{RESULTS_PATH} + "decorations_elements.png");
+      tv.img.save_png(std::string{RESULTS_PATH} + name);
    }
+
+   void draw_circle(context const& ctx)
    {
-      test_view tv{extent{600, 200}, 2};
-      open(tv);
-      tv.view_.content(
-         align_left_top(
-            vtile(
-               htile(
-                  sample("border", border{}),
-                  sample("border_left", border_left{}),
-                  sample("border_right", border_right{}),
-                  sample("border_top", border_top{})
-               ),
-               htile(
-                  sample("border_bottom", border_bottom{}),
-                  sample("border_top_bottom", border_top_bottom{}),
-                  sample("border_left_right", border_left_right{})
-               )
-            )
-         ),
-         box(bkd_color)
-      );
-      tv.view_.layout();
-      tv.draw();
-      tv.img.save_png(std::string{RESULTS_PATH} + "decorations_borders.png");
+      auto& c = ctx.canvas;
+      c.begin_path();
+      c.add_circle({center_point(ctx.bounds), 25});
+      c.fill_style(colors::light_sea_green);
+      c.fill();
    }
+}
+
+TEST_CASE("decorations page: the elements figure", "[decorations_page]")
+{
+   save_figure(
+      vtile(
+         htile(
+            sample("box", box(colors::royal_blue)),
+            sample("rbox", rbox(colors::royal_blue, 8)),
+            sample("panel", panel{}),
+            sample("frame", frame{}),
+            sample("title_bar", title_bar{})
+         ),
+         htile(
+            sample("frame(color)", frame{colors::gold, 2, 6}),
+            sample("icon", align_center_middle(icon{icons::attention, 2})),
+            sample("draw", draw(draw_circle))
+         )
+      ),
+      "decorations_elements.png");
+}
+
+TEST_CASE("decorations page: the borders figure", "[decorations_page]")
+{
+   save_figure(
+      vtile(
+         htile(
+            sample("border", border{}),
+            sample("border_left", border_left{}),
+            sample("border_right", border_right{}),
+            sample("border_top", border_top{})
+         ),
+         htile(
+            sample("border_bottom", border_bottom{}),
+            sample("border_top_bottom", border_top_bottom{}),
+            sample("border_left_right", border_left_right{})
+         )
+      ),
+      "decorations_borders.png");
 }
 #endif

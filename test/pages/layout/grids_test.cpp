@@ -358,29 +358,34 @@ TEST_CASE("grids page: a std::array or a braced list of positions is copied", "[
    CHECK(f.drawn == rect{100, 0, 200, 50});
 }
 
+namespace
+{
+   auto example_table()
+   {
+      static float const columns[] = {0.25, 0.5, 1.0};
+
+      return vgrid(
+         hgrid(columns,
+            box(colors::red),
+            box(colors::green),
+            box(colors::blue)
+         ),
+         hgrid(columns,
+            box(colors::gold),
+            span(2, box(colors::steel_blue))
+         ),
+         hgrid(box(colors::slate_gray), box(colors::white))
+      );
+   }
+}
+
 TEST_CASE("grids page: the example", "[grids_page]")
 {
    test_view tv{extent{300, 210}};
 #if defined(ELEMENTS_HOST_UI_LIBRARY_HEADLESS)
    headless::open(tv.view_);
 #endif
-
-   static float const columns[] = {0.25, 0.5, 1.0};
-
-   auto table = vgrid(
-      hgrid(columns,
-         box(colors::red),
-         box(colors::green),
-         box(colors::blue)
-      ),
-      hgrid(columns,
-         box(colors::gold),
-         span(2, box(colors::steel_blue))
-      ),
-      hgrid(box(colors::slate_gray), box(colors::white))
-   );
-
-   tv.view_.content(table);
+   tv.view_.content(example_table());
    tv.draw();
 
    // Rows 0 to 70, 70 to 140, 140 to 210. Columns 0 to 75, 75 to 150 and

@@ -146,6 +146,27 @@ namespace cycfi::elements::test
       return true;
    }
 
+#if defined(ELEMENTS_HOST_UI_LIBRARY_GTK) \
+   || defined(ELEMENTS_HOST_UI_LIBRARY_WAYLAND)
+   // GTK and Wayland size a view from their event loop, which the tests do
+   // not run. Run it until the view has its size, as a window appearing
+   // would.
+   inline void wait_for_size(view& v, extent size)
+   {
+      auto const until = std::chrono::steady_clock::now()
+         + std::chrono::seconds{2};
+      while (v.size().x < size.x
+         && std::chrono::steady_clock::now() < until)
+      {
+# if defined(ELEMENTS_HOST_UI_LIBRARY_GTK)
+         g_main_context_iteration(nullptr, 0);
+# else
+         libdecor_dispatch(get_libdecor(), 10);
+# endif
+      }
+   }
+#endif
+
    // A view plus an offscreen canvas of the same size: the pair a drawing
    // test needs.
    struct test_view
@@ -170,20 +191,7 @@ namespace cycfi::elements::test
          register_test_fonts();
 #if defined(ELEMENTS_HOST_UI_LIBRARY_GTK) \
    || defined(ELEMENTS_HOST_UI_LIBRARY_WAYLAND)
-         // GTK and Wayland size a view from their event loop, which the tests
-         // do not run. Run it until the view has its size, as a window
-         // appearing would.
-         auto const until = std::chrono::steady_clock::now()
-            + std::chrono::seconds{2};
-         while (view_.size().x < size.x
-            && std::chrono::steady_clock::now() < until)
-         {
-# if defined(ELEMENTS_HOST_UI_LIBRARY_GTK)
-            g_main_context_iteration(nullptr, 0);
-# else
-            libdecor_dispatch(get_libdecor(), 10);
-# endif
-         }
+         wait_for_size(view_, size);
 #endif
       }
 

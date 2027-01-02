@@ -22,62 +22,69 @@ namespace cycfi::elements::test
 
       struct editor_view : test_view
       {
-         explicit editor_view(std::vector<curve_point> points)
-          : test_view{{216, 116}}
-          , editor{share(curve_editor(std::move(points)))}
-         {
-#if defined(ELEMENTS_HOST_UI_LIBRARY_HEADLESS)
-            headless::open(view_);
-#endif
-            view_.content(hold(editor));
-            view_.layout();
-            draw();
+         explicit editor_view(std::vector<curve_point> points);
 
-            // Where the editor drew its unit square, as laid out
-            view_.in_context_do(*editor, [this](context const& ctx)
-            {
-               square = editor->plot(ctx);
-            });
-         }
-
-         point screen(point u) const
-         {
-            return editor->to_screen(u, square);
-         }
-
-         static mouse_button press(point p, bool down, int clicks = 1)
-         {
-            mouse_button btn{};
-            btn.down = down;
-            btn.state = mouse_button::left;
-            btn.num_clicks = clicks;
-            btn.pos = p;
-            return btn;
-         }
-
-         // Press on a point of the unit square, drag to another, release
-         void drag(point from, point to)
-         {
-            view_.click(press(screen(from), true));
-            view_.drag(press(screen(to), true));
-            view_.click(press(screen(to), false));
-            draw();
-         }
-
-         void double_click(point at)
-         {
-            view_.click(press(screen(at), true));
-            view_.click(press(screen(at), false));
-            view_.click(press(screen(at), true, 2));
-            view_.click(press(screen(at), false, 2));
-            draw();
-         }
+         point screen(point u) const;
+         static mouse_button press(point p, bool down, int clicks = 1);
+         void drag(point from, point to);
+         void double_click(point at);
 
          using editor_type =
             decltype(curve_editor(std::vector<curve_point>{}));
          std::shared_ptr<editor_type> editor;
          rect square;
       };
+
+      editor_view::editor_view(std::vector<curve_point> points)
+       : test_view{{216, 116}}
+       , editor{share(curve_editor(std::move(points)))}
+      {
+#if defined(ELEMENTS_HOST_UI_LIBRARY_HEADLESS)
+         headless::open(view_);
+#endif
+         view_.content(hold(editor));
+         view_.layout();
+         draw();
+
+         // Where the editor drew its unit square, as laid out
+         view_.in_context_do(*editor, [this](context const& ctx)
+         {
+            square = editor->plot(ctx);
+         });
+      }
+
+      point editor_view::screen(point u) const
+      {
+         return editor->to_screen(u, square);
+      }
+
+      mouse_button editor_view::press(point p, bool down, int clicks)
+      {
+         mouse_button btn{};
+         btn.down = down;
+         btn.state = mouse_button::left;
+         btn.num_clicks = clicks;
+         btn.pos = p;
+         return btn;
+      }
+
+      // Press on a point of the unit square, drag to another, release
+      void editor_view::drag(point from, point to)
+      {
+         view_.click(press(screen(from), true));
+         view_.drag(press(screen(to), true));
+         view_.click(press(screen(to), false));
+         draw();
+      }
+
+      void editor_view::double_click(point at)
+      {
+         view_.click(press(screen(at), true));
+         view_.click(press(screen(at), false));
+         view_.click(press(screen(at), true, 2));
+         view_.click(press(screen(at), false, 2));
+         draw();
+      }
 
       constexpr float eps = 1e-3f;
    }

@@ -181,49 +181,57 @@ TEST_CASE("styles page: a thumbwheel passes its value", "[styles_page]")
    CHECK(seen == Approx(0.6));                // a receiver<double> gets y
 }
 
-TEST_CASE("styles page: figure", "[styles_page]")
+namespace
 {
-   // One behavior, four looks: each is toggle_button over another styler,
-   // off in the first row and on in the second.
-   auto small = [](char const* text, color c = rgba(150, 150, 150, 255))
+   auto small(char const* text, color c = rgba(150, 150, 150, 255))
    {
       return label(text).font_size(12).font_color(c);
-   };
+   }
 
-   auto row = [&](bool on)
+   // One behavior, four looks: each is toggle_button over another styler.
+   auto looks_row(bool on)
    {
       auto a = share(toggle_button("Power"));
       auto b = share(check_box("Enabled"));
       auto c = share(slide_switch());
       auto d = share(toggle_icon_button(icons::power, 1.2));
-      a->value(on); b->value(on); c->value(on); d->value(on);
-      auto cell = [](auto e) { return hsize(130, vsize(44, align_center_middle(e))); };
+      a->value(on);
+      b->value(on);
+      c->value(on);
+      d->value(on);
+      auto cell = [](auto e)
+      {
+         return hsize(130, vsize(44, align_center_middle(e)));
+      };
       return htile(
          hsize(40, align_left_middle(small(on ? "on" : "off"))),
          cell(hold(a)), cell(hold(b)), cell(hold(c)), cell(hold(d)));
-   };
+   }
 
-   auto caption = [&](char const* text)
+   auto captions_row()
    {
-      return hsize(130, align_center(small(text)));
-   };
+      auto caption = [](char const* text)
+      {
+         return hsize(130, align_center(small(text)));
+      };
+      return margin_top(6, htile(
+         hsize(40, element{}),
+         caption("default_button_styler"),
+         caption("check_box_styler"),
+         caption("slide_switch_styler"),
+         caption("icon_button_styler")));
+   }
+}
 
+TEST_CASE("styles page: figure", "[styles_page]")
+{
    test_view tv{extent{600, 130}, 2};
 #if defined(ELEMENTS_HOST_UI_LIBRARY_HEADLESS)
    headless::open(tv.view_);
 #endif
    tv.view_.content(
       margin({20, 10, 20, 10},
-         vtile(
-            row(false),
-            row(true),
-            margin_top(6, htile(
-               hsize(40, element{}),
-               caption("default_button_styler"),
-               caption("check_box_styler"),
-               caption("slide_switch_styler"),
-               caption("icon_button_styler")))
-         )),
+         vtile(looks_row(false), looks_row(true), captions_row())),
       box(bkd_color)
    );
    tv.view_.layout();

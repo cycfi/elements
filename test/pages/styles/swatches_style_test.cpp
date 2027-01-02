@@ -116,15 +116,24 @@ TEST_CASE("swatches styles page: defaults", "[swatches_style_page]")
 }
 
 #if !defined(ARTIST_RECORDING)
+namespace
+{
+   // A chart, its first box lit, the second dimmed, the third as drawn
+   auto marked_chart(float size)
+   {
+      return share(image_grid_cell(charts(size, size), 2, 1,
+         region_highlighter{chart_boxes, [](int, int i)
+         {
+            return i == 0? region_highlighter::lit
+                 : i == 1? region_highlighter::dimmed
+                 : region_highlighter::normal;
+         }}));
+   }
+}
+
 TEST_CASE("swatches styles page: regions", "[swatches_style_page]")
 {
-   // The first box lit, the second dimmed, the third as drawn
-   auto cell = share(image_grid_cell(charts(100, 100), 2, 1,
-      region_highlighter{chart_boxes, [](int, int i)
-      {
-         return i == 0? region_highlighter::lit
-              : i == 1? region_highlighter::dimmed : region_highlighter::normal;
-      }}));
+   auto cell = marked_chart(100);
 
    test_view tv{extent{100, 100}};
    open(tv);
@@ -155,29 +164,36 @@ TEST_CASE("swatches styles page: example", "[swatches_style_page]")
 }
 
 #if !defined(ARTIST_RECORDING)
-TEST_CASE("swatches styles page: figure", "[swatches_style_page]")
+namespace
 {
-   static char const* names[] = {"Ruby", "Amber", "Gold", "Moss", "Teal", "Sky", "Iris", "Rose"};
-   swatch_highlighter look;
-   look.label = [](int cell) { return std::string{names[cell]}; };
-   auto menu = share(image_grid_menu(swatches(80, 60), 4, 2, 1.0f, look));
-   menu->value(5);
-
-   auto chart = share(image_grid_cell(charts(120, 120), 2, 1,
-      region_highlighter{chart_boxes, [](int, int i)
-      {
-         return i == 0? region_highlighter::lit
-              : i == 1? region_highlighter::dimmed : region_highlighter::normal;
-      }}));
+   auto named_swatches()
+   {
+      static char const* names[] =
+         {"Ruby", "Amber", "Gold", "Moss", "Teal", "Sky", "Iris", "Rose"};
+      swatch_highlighter look;
+      look.label = [](int cell) { return std::string{names[cell]}; };
+      return share(image_grid_menu(swatches(80, 60), 4, 2, 1.0f, look));
+   }
 
    // A swatch grid of drawn content: five boxes in a row
-   auto chip = [](color c) { return margin({3, 3, 3, 3}, box(c)); };
-   auto colors_ = share(swatch_grid(5, 1,
-      fixed_size({180, 36}, htile(
-         chip(rgba(200, 80, 70, 255)), chip(rgba(220, 150, 60, 255))
-       , chip(rgba(110, 180, 90, 255)), chip(rgba(70, 170, 170, 255))
-       , chip(rgba(80, 120, 200, 255))))
-    , swatch_highlighter{}));
+   auto color_chips()
+   {
+      auto chip = [](color c) { return margin({3, 3, 3, 3}, box(c)); };
+      return share(swatch_grid(5, 1,
+         fixed_size({180, 36}, htile(
+            chip(rgba(200, 80, 70, 255)), chip(rgba(220, 150, 60, 255))
+          , chip(rgba(110, 180, 90, 255)), chip(rgba(70, 170, 170, 255))
+          , chip(rgba(80, 120, 200, 255))))
+       , swatch_highlighter{}));
+   }
+}
+
+TEST_CASE("swatches styles page: figure", "[swatches_style_page]")
+{
+   auto menu = named_swatches();
+   menu->value(5);
+   auto chart = marked_chart(120);
+   auto colors_ = color_chips();
    colors_->value(3);
 
    auto fig =
@@ -185,7 +201,9 @@ TEST_CASE("swatches styles page: figure", "[swatches_style_page]")
          htile_spaced(30,
             caption(align_center(hold(menu)), "An image grid, labeled"),
             caption(align_center(hold(colors_)), "A palette of colors"),
-            caption(align_center(fixed_size({120, 120}, hold(chart))), "A chart, its parts marked")
+            caption(
+               align_center(fixed_size({120, 120}, hold(chart))),
+               "A chart, its parts marked")
          )
       );
 

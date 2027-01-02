@@ -66,49 +66,18 @@ namespace
          return {{50, 50}, {50, 50}};
       }
 
-      void draw(context const& ctx) override
-      {
-         last_bounds = ctx.bounds;
-      }
+      void draw(context const& ctx) override;
 
       bool wants_control() const override    { return control; }
       bool wants_focus() const override      { return focusable; }
       bool is_enabled() const override       { return enabled; }
 
-      bool click(context const& ctx, mouse_button btn) override
-      {
-         clicks.push_back(btn.down);
-         ctx_enabled = ctx.enabled;
-         return accept;
-      }
-
-      void drag(context const&, mouse_button) override
-      {
-         ++drags;
-      }
-
-      bool key(context const&, key_info) override
-      {
-         ++keys;
-         return false;
-      }
-
-      bool text(context const&, text_info) override
-      {
-         ++texts;
-         return true;
-      }
-
-      void begin_focus(focus_request) override
-      {
-         ++focus_begins;
-      }
-
-      bool end_focus() override
-      {
-         ++focus_ends;
-         return true;
-      }
+      bool click(context const& ctx, mouse_button btn) override;
+      void drag(context const&, mouse_button) override;
+      bool key(context const&, key_info) override;
+      bool text(context const&, text_info) override;
+      void begin_focus(focus_request) override;
+      bool end_focus() override;
 
       bool                 control = true;
       bool                 accept = true;
@@ -124,6 +93,46 @@ namespace
       int                  focus_begins = 0;
       int                  focus_ends = 0;
    };
+
+   void event_probe::draw(context const& ctx)
+   {
+      last_bounds = ctx.bounds;
+   }
+
+   bool event_probe::click(context const& ctx, mouse_button btn)
+   {
+      clicks.push_back(btn.down);
+      ctx_enabled = ctx.enabled;
+      return accept;
+   }
+
+   void event_probe::drag(context const&, mouse_button)
+   {
+      ++drags;
+   }
+
+   bool event_probe::key(context const&, key_info)
+   {
+      ++keys;
+      return false;
+   }
+
+   bool event_probe::text(context const&, text_info)
+   {
+      ++texts;
+      return true;
+   }
+
+   void event_probe::begin_focus(focus_request)
+   {
+      ++focus_begins;
+   }
+
+   bool event_probe::end_focus()
+   {
+      ++focus_ends;
+      return true;
+   }
 
    mouse_button left_button(point p, bool down)
    {

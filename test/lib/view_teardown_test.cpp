@@ -29,7 +29,41 @@ using namespace cycfi::elements;
 // host carries on, does all the time. Run under a sanitizer, a callback that
 // outlives its view is reported where it happens.
 #if !defined(ELEMENTS_HOST_UI_LIBRARY_HEADLESS)
-TEST_CASE("A view destroyed before its deferred work runs leaves nothing behind")
+namespace
+{
+   // End the event loop, after a last pass that runs what the views queued.
+   void stop_soon(view& driver, app& a)
+   {
+      std::chrono::milliseconds const last_pass{50};
+#if defined(ELEMENTS_HOST_UI_LIBRARY_COCOA)
+      // app::stop on macOS terminates the process. Stop the loop instead.
+      (void) a;
+      driver.post(last_pass, []
+      {
+         [NSApp stop : nil];
+         [NSApp postEvent :
+            [NSEvent otherEventWithType : NSEventTypeApplicationDefined
+               location : NSZeroPoint modifierFlags : 0 timestamp : 0
+               windowNumber : 0 context : nil subtype : 0
+               data1 : 0 data2 : 0]
+            atStart : NO];
+      });
+#elif defined(ELEMENTS_HOST_UI_LIBRARY_GTK)
+      // app::stop releases the application, which every open window still
+      // holds; quit it outright.
+      (void) a;
+      driver.post(last_pass, []
+      {
+         g_application_quit(g_application_get_default());
+      });
+#else
+      driver.post(last_pass, [&a] { a.stop(); });
+#endif
+   }
+}
+
+TEST_CASE("A view destroyed before its deferred work runs leaves nothing"
+   " behind")
 {
    app a{"elements view teardown"};
 
@@ -60,33 +94,9 @@ TEST_CASE("A view destroyed before its deferred work runs leaves nothing behind"
       // Each step a few milliseconds after the last, so what the host
       // queued for the views already gone runs in between.
       if (++made < count)
-      {
          driver.post(std::chrono::milliseconds{5}, step);
-      }
       else
-      {
-#if defined(ELEMENTS_HOST_UI_LIBRARY_COCOA)
-         // app::stop on macOS terminates the process. Stop the loop instead,
-         // after a last pass that runs what the views queued.
-         driver.post(std::chrono::milliseconds{50}, []
-         {
-            [NSApp stop : nil];
-            [NSApp postEvent : [NSEvent otherEventWithType : NSEventTypeApplicationDefined
-               location : NSZeroPoint modifierFlags : 0 timestamp : 0
-               windowNumber : 0 context : nil subtype : 0 data1 : 0 data2 : 0]
-               atStart : NO];
-         });
-#elif defined(ELEMENTS_HOST_UI_LIBRARY_GTK)
-         // app::stop releases the application, which every open window
-         // still holds; quit it outright.
-         driver.post(std::chrono::milliseconds{50}, []
-         {
-            g_application_quit(g_application_get_default());
-         });
-#else
-         driver.post(std::chrono::milliseconds{50}, [&a] { a.stop(); });
-#endif
-      }
+         stop_soon(driver, a);
    };
    driver.post(step);
    a.run();

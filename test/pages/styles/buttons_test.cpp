@@ -75,7 +75,8 @@ TEST_CASE("buttons style page: snippets", "[buttons_style_page]")
 }
 
 // Every setter in the page's table, held to what the styler then reports.
-TEST_CASE("buttons style page: every setter", "[buttons_style_page]")
+TEST_CASE("buttons style page: every setter but the corners'"
+ , "[buttons_style_page]")
 {
    using bs = default_button_styler;
    auto const st = button_styler{"x"};
@@ -106,19 +107,29 @@ TEST_CASE("buttons style page: every setter", "[buttons_style_page]")
       rect const m{1, 2, 3, 4};
       CHECK(st.margin(m).get_margin() == m);
    }
+}
+
+namespace
+{
+   using radii = std::array<float, 4>;
 
    // The radii of the corners: top left, top right, bottom right and
    // bottom left.
-   auto corners = [](auto const& styler)
+   template <typename Styler>
+   radii corners(Styler const& styler)
    {
-      return std::array<float, 4>{
+      return {
          styler.get_corner_radius_top_left()
        , styler.get_corner_radius_top_right()
        , styler.get_corner_radius_bottom_right()
        , styler.get_corner_radius_bottom_left()
       };
-   };
-   using radii = std::array<float, 4>;
+   }
+}
+
+TEST_CASE("buttons style page: every corner setter", "[buttons_style_page]")
+{
+   auto const st = button_styler{"x"};
 
    SECTION("corner radius")
    {
@@ -179,93 +190,128 @@ namespace
    }
 }
 
-TEST_CASE("buttons style page: figures", "[buttons_style_page]")
+TEST_CASE("buttons style page: the stock buttons figure"
+ , "[buttons_style_page]")
 {
-   {
-      auto on = toggle_button("Toggle Button, on", 1.0, bred);
-      on.value(true);
-      auto default_on = toggle_button("Default Color, on");
-      default_on.value(true);
-      auto latched = latching_button("Latching Button, on", 1.0, bgreen);
-      latched.value(true);
-      auto disabled = button("Disabled Button");
-      disabled.enable(false);
-      save({360, 380},
-         align_left_top(hsize(320,
-            vtile_spaced(12.0,
-               button("Momentary Button"),
-               toggle_button("Toggle Button, off", 1.0, bred),
-               on,
-               default_on,
-               latched,
-               button(icons::cog, "Icon Left", 1.0, bblue),
-               button("Icon Right", icons::right_circled, 1.0, bblue),
-               disabled
-            )
-         )),
-         "buttons_stock.png");
-   }
-   {
-      save({480, 170},
-         align_left_top(hsize(440,
-            vtile_spaced(12.0,
-               hgrid(
-                  momentary_button(button_styler{"Left"}.align_left().icon(icons::left_circled).icon_left().body_color(bred)),
-                  momentary_button(button_styler{"Center"}.body_color(bblue)),
-                  momentary_button(button_styler{"Right"}.align_right().icon(icons::right_circled).body_color(bgreen))
-               ),
-               hgrid(
-                  momentary_button(button_styler{"Rounded Left"}.align_left().icon(icons::left_circled).icon_left().body_color(bred).rounded_left(10)),
-                  momentary_button(button_styler{"Square Center"}.body_color(bblue).corner_radius(0)),
-                  momentary_button(button_styler{"Rounded Right"}.align_right().icon(icons::right_circled).body_color(bgreen).corner_radius(0, 10, 10, 0))
-               ),
-               hgrid(
-                  momentary_button(button_styler{"Large"}.size(1.4)),
-                  momentary_button(button_styler{"Gold Text"}.text_color(colors::gold)),
-                  momentary_button(button_styler{"Rounded Top"}.rounded_top(12))
-               )
-            )
-         )),
-         "buttons_styler.png");
-   }
-   {
-      auto indicator_color = get_theme().indicator_color;
-      auto disabled_icon_button = icon_button(icons::block, 1.2);
-      disabled_icon_button.enable(false);
-      auto power = toggle_icon_button(icons::power, 1.2, indicator_color);
-      power.value(true);
+   auto on = toggle_button("Toggle Button, on", 1.0, bred);
+   on.value(true);
+   auto default_on = toggle_button("Default Color, on");
+   default_on.value(true);
+   auto latched = latching_button("Latching Button, on", 1.0, bgreen);
+   latched.value(true);
+   auto disabled = button("Disabled Button");
+   disabled.enable(false);
+   save({360, 380},
+      align_left_top(hsize(320,
+         vtile_spaced(12.0,
+            button("Momentary Button"),
+            toggle_button("Toggle Button, off", 1.0, bred),
+            on,
+            default_on,
+            latched,
+            button(icons::cog, "Icon Left", 1.0, bblue),
+            button("Icon Right", icons::right_circled, 1.0, bblue),
+            disabled
+         )
+      )),
+      "buttons_stock.png");
+}
 
-      std::string const res = std::string{EXAMPLES_PATH} + "buttons/resources/";
+TEST_CASE("buttons style page: the styler figure", "[buttons_style_page]")
+{
+   auto left = button_styler{"Left"}
+      .align_left().icon(icons::left_circled).icon_left().body_color(bred);
+   auto center = button_styler{"Center"}.body_color(bblue);
+   auto right = button_styler{"Right"}
+      .align_right().icon(icons::right_circled).body_color(bgreen);
+
+   auto rounded_left = button_styler{"Rounded Left"}
+      .align_left().icon(icons::left_circled).icon_left().body_color(bred)
+      .rounded_left(10);
+   auto square_center = button_styler{"Square Center"}
+      .body_color(bblue).corner_radius(0);
+   auto rounded_right = button_styler{"Rounded Right"}
+      .align_right().icon(icons::right_circled).body_color(bgreen)
+      .corner_radius(0, 10, 10, 0);
+
+   auto large = button_styler{"Large"}.size(1.4);
+   auto gold_text = button_styler{"Gold Text"}.text_color(colors::gold);
+   auto rounded_top = button_styler{"Rounded Top"}.rounded_top(12);
+
+   save({480, 170},
+      align_left_top(hsize(440,
+         vtile_spaced(12.0,
+            hgrid(
+               momentary_button(left),
+               momentary_button(center),
+               momentary_button(right)
+            ),
+            hgrid(
+               momentary_button(rounded_left),
+               momentary_button(square_center),
+               momentary_button(rounded_right)
+            ),
+            hgrid(
+               momentary_button(large),
+               momentary_button(gold_text),
+               momentary_button(rounded_top)
+            )
+         )
+      )),
+      "buttons_styler.png");
+}
+
+namespace
+{
+   // A sprite of the buttons example, drawn at a quarter of its size.
+   sprite button_sprite(std::string const& name)
+   {
       float const button_scale = 1.0/4;
-      sprite power_button = sprite{res + "power_180x632.png", 158*button_scale, button_scale};
-      sprite phase_button = sprite{res + "phase_180x790.png", 158*button_scale, button_scale};
-      sprite mail_button = sprite{res + "mail_180x790.png", 158*button_scale, button_scale};
-      sprite transpo_button = sprite{res + "transpo_180x632.png", 158*button_scale, button_scale};
-      auto power_on = toggle_button(power_button);
-      power_on.value(true);
-      auto phase_disabled = toggle_button(phase_button);
-      phase_disabled.enable(false);
-
-      save({480, 150},
-         align_left_top(hsize(440,
-            vtile_spaced(20.0,
-               htile(
-                  align_center(power),
-                  align_center(icon_button(icons::magnifying_glass, 1.2)),
-                  align_center(icon_button(icons::left_circled, 1.2)),
-                  align_center(toggle_icon_button(icons::left, icons::right, 1.2)),
-                  align_center(disabled_icon_button)
-               ),
-               htile(
-                  align_center(power_on),
-                  align_center(toggle_button(phase_button)),
-                  align_center(momentary_button(mail_button)),
-                  align_center(toggle_button(transpo_button)),
-                  align_center(phase_disabled)
-               )
-            )
-         )),
-         "buttons_icons_sprites.png");
+      return sprite{
+         std::string{EXAMPLES_PATH} + "buttons/resources/" + name
+       , 158*button_scale, button_scale};
    }
+
+   auto icon_row()
+   {
+      auto power = toggle_icon_button(
+         icons::power, 1.2, get_theme().indicator_color);
+      power.value(true);
+      auto disabled = icon_button(icons::block, 1.2);
+      disabled.enable(false);
+      return htile(
+         align_center(power),
+         align_center(icon_button(icons::magnifying_glass, 1.2)),
+         align_center(icon_button(icons::left_circled, 1.2)),
+         align_center(toggle_icon_button(icons::left, icons::right, 1.2)),
+         align_center(disabled)
+      );
+   }
+
+   auto sprite_row()
+   {
+      auto phase = button_sprite("phase_180x790.png");
+      auto power_on = toggle_button(button_sprite("power_180x632.png"));
+      power_on.value(true);
+      auto disabled = toggle_button(phase);
+      disabled.enable(false);
+      return htile(
+         align_center(power_on),
+         align_center(toggle_button(phase)),
+         align_center(momentary_button(button_sprite("mail_180x790.png"))),
+         align_center(toggle_button(button_sprite("transpo_180x632.png"))),
+         align_center(disabled)
+      );
+   }
+}
+
+TEST_CASE("buttons style page: the icons and sprites figure"
+ , "[buttons_style_page]")
+{
+   save({480, 150},
+      align_left_top(hsize(440,
+         vtile_spaced(20.0, icon_row(), sprite_row())
+      )),
+      "buttons_icons_sprites.png");
 }
 #endif

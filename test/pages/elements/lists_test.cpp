@@ -26,198 +26,210 @@ namespace
       headless::open(tv.view_);
 #endif
    }
-}
 
-TEST_CASE("lists page: changes", "[lists_page]")
-{
-   SECTION("empty list, derived limits")
+   // A list of `size` cells, each made by `make`, drawn in a view.
+   struct list_view : test_view
    {
-      std::vector<std::string> items;
-      int bad = 0;
-      auto cp = basic_vcell_composer(items.size(),
-         [&](std::size_t i) -> element_ptr
+      template <typename Make>
+      list_view(std::size_t size, Make make)
+       : test_view{extent{200, 200}}
+       , l{share(list(basic_vcell_composer(size, make)))}
+      {
+         open(*this);
+         view_.content(hold(l), box(bkd_color));
+         view_.layout();
+         draw();
+      }
+
+      std::shared_ptr<list> l;
+   };
+
+   using strings = std::vector<std::string>;
+
+   // A list with a label for each of `items`.
+   struct labels_view : list_view
+   {
+      explicit labels_view(strings& items)
+       : list_view{items.size(),
+            [&items](std::size_t i) { return share(label(items[i])); }}
+      {}
+
+      void check_labels(strings const& items)
+      {
+         REQUIRE(l->size() == items.size());
+         for (std::size_t i = 0; i != items.size(); ++i)
          {
-            if (i >= items.size()) { ++bad; return share(label("?")); }
-            return share(label(items[i]));
-         });
-      auto l = share(list(cp));
-      test_view tv{extent{200, 200}};
-      open(tv);
-      tv.view_.content(hold(l), box(bkd_color));
-      tv.view_.layout();
-      tv.draw();
-      CHECK(bad == 0);
-   }
-   SECTION("two inserts before a draw")
-   {
-      std::vector<std::string> items = {"a", "b"};
-      auto cp = basic_vcell_composer(items.size(),
-         [&](std::size_t i) { return share(label(items[i])); });
-      auto l = share(list(cp));
-      test_view tv{extent{200, 200}};
-      open(tv);
-      tv.view_.content(hold(l), box(bkd_color));
-      tv.view_.layout();
-      tv.draw();
-      items.insert(items.begin(), "x");
-      l->insert(0, 1);
-      items.insert(items.begin(), "y");
-      l->insert(0, 1);
-      tv.draw();
-      REQUIRE(l->size() == 4);
-      for (std::size_t i = 0; i != 4; ++i)
-      {
-         auto lbl = dynamic_cast<text_reader_u8*>(&l->at(i));
-         REQUIRE(lbl);
-         CHECK(lbl->get_text() == items[i]);
+            auto lbl = dynamic_cast<text_reader_u8*>(&l->at(i));
+            REQUIRE(lbl);
+            CHECK(lbl->get_text() == items[i]);
+         }
       }
-   }
-   SECTION("erase then insert before a draw")
-   {
-      std::vector<std::string> items = {"a", "b", "c"};
-      auto cp = basic_vcell_composer(items.size(),
-         [&](std::size_t i) { return share(label(items[i])); });
-      auto l = share(list(cp));
-      test_view tv{extent{200, 200}};
-      open(tv);
-      tv.view_.content(hold(l), box(bkd_color));
-      tv.view_.layout();
-      tv.draw();
-      erase_indices(items, {2});
-      l->erase({2});
-      items.push_back("d");
-      items.push_back("e");
-      l->insert(2, 2);
-      tv.draw();
-      REQUIRE(l->size() == 4);
-      for (std::size_t i = 0; i != 4; ++i)
-      {
-         auto lbl = dynamic_cast<text_reader_u8*>(&l->at(i));
-         REQUIRE(lbl);
-         CHECK(lbl->get_text() == items[i]);
-      }
-   }
-   SECTION("reverse for_each_visible")
-   {
-      auto cp = basic_vcell_composer(5,
-         [&](std::size_t i) { return share(label("Item " + std::to_string(i))); });
-      auto l = share(list(cp));
-      test_view tv{extent{200, 200}};
-      open(tv);
-      tv.view_.content(hold(l), box(bkd_color));
-      tv.view_.layout();
-      tv.draw();
-      std::vector<std::size_t> seen;
-      context ctx{tv.view_, tv.cnv, l.get(), rect{0, 0, 200, 200}};
-      l->for_each_visible(ctx,
-         [&](element&, std::size_t ix, rect const&) { seen.push_back(ix); return false; },
-         true);
-      CHECK(seen == std::vector<std::size_t>{4, 3, 2, 1, 0});
-   }
-   SECTION("the focus follows its cell")
-   {
-      std::vector<std::string> items = {"a", "b", "c", "d"};
-      auto cp = basic_vcell_composer(items.size(),
-         [&](std::size_t i) { return share(input_box(items[i]).first); });
-      auto l = share(list(cp));
-      test_view tv{extent{200, 200}};
-      open(tv);
-      tv.view_.content(hold(l), box(bkd_color));
-      tv.view_.layout();
-      tv.draw();
-      l->focus(2);                                 // on "c"
-      REQUIRE(l->focus_index() == 2);
-
-      // Erased before it: it moves up.
-      erase_indices(items, {0});
-      l->erase({0});
-      tv.draw();
-      CHECK(l->focus_index() == 1);
-
-      // Inserted before it: it moves down.
-      items.insert(items.begin(), "x");
-      l->insert(0, 1);
-      tv.draw();
-      CHECK(l->focus_index() == 2);
-
-      // Moved: it goes with its cell.
-      move_indices(items, 0, {2});
-      l->move(0, {2});
-      tv.draw();
-      CHECK(l->focus_index() == 0);
-
-      // Erased after it: it stays.
-      erase_indices(items, {3});
-      l->erase({3});
-      tv.draw();
-      CHECK(l->focus_index() == 0);
-
-      // Its cell erased: the list lets go of it.
-      erase_indices(items, {0});
-      l->erase({0});
-      tv.draw();
-      tv.draw();
-      CHECK(l->focus_index() == -1);
-   }
+   };
 }
 
-TEST_CASE("lists page: cells", "[lists_page]")
+TEST_CASE("lists page: an empty list, with derived limits", "[lists_page]")
 {
-   SECTION("made as they come into view")
+   // The composer is asked for no cell.
+   int asked = 0;
+   list_view v{0,
+      [&](std::size_t) -> element_ptr
+      {
+         ++asked;
+         return share(label("?"));
+      }};
+   CHECK(asked == 0);
+}
+
+TEST_CASE("lists page: two inserts before a draw", "[lists_page]")
+{
+   strings items = {"a", "b"};
+   labels_view v{items};
+   items.insert(items.begin(), "x");
+   v.l->insert(0, 1);
+   items.insert(items.begin(), "y");
+   v.l->insert(0, 1);
+   v.draw();
+   REQUIRE(v.l->size() == 4);
+   v.check_labels(items);
+}
+
+TEST_CASE("lists page: an erase, then an insert, before a draw"
+ , "[lists_page]")
+{
+   strings items = {"a", "b", "c"};
+   labels_view v{items};
+   erase_indices(items, {2});
+   v.l->erase({2});
+   items.push_back("d");
+   items.push_back("e");
+   v.l->insert(2, 2);
+   v.draw();
+   REQUIRE(v.l->size() == 4);
+   v.check_labels(items);
+}
+
+TEST_CASE("lists page: for_each_visible in reverse", "[lists_page]")
+{
+   list_view v{5,
+      [](std::size_t i)
+      {
+         return share(label("Item " + std::to_string(i)));
+      }};
+   std::vector<std::size_t> seen;
+   context ctx{v.view_, v.cnv, v.l.get(), rect{0, 0, 200, 200}};
+   v.l->for_each_visible(ctx,
+      [&](element&, std::size_t ix, rect const&)
+      {
+         seen.push_back(ix);
+         return false;
+      },
+      true);
+   CHECK(seen == std::vector<std::size_t>{4, 3, 2, 1, 0});
+}
+
+TEST_CASE("lists page: the focus follows its cell", "[lists_page]")
+{
+   strings items = {"a", "b", "c", "d"};
+   list_view v{items.size(),
+      [&](std::size_t i) { return share(input_box(items[i]).first); }};
+   auto& l = *v.l;
+   l.focus(2);                                  // on "c"
+   REQUIRE(l.focus_index() == 2);
+
+   // Erased before it: it moves up.
+   erase_indices(items, {0});
+   l.erase({0});
+   v.draw();
+   CHECK(l.focus_index() == 1);
+
+   // Inserted before it: it moves down.
+   items.insert(items.begin(), "x");
+   l.insert(0, 1);
+   v.draw();
+   CHECK(l.focus_index() == 2);
+
+   // Moved: it goes with its cell.
+   move_indices(items, 0, {2});
+   l.move(0, {2});
+   v.draw();
+   CHECK(l.focus_index() == 0);
+
+   // Erased after it: it stays.
+   erase_indices(items, {3});
+   l.erase({3});
+   v.draw();
+   CHECK(l.focus_index() == 0);
+
+   // Its cell erased: the list lets go of it.
+   erase_indices(items, {0});
+   l.erase({0});
+   v.draw();
+   v.draw();
+   CHECK(l.focus_index() == -1);
+}
+
+TEST_CASE("lists page: cells are made as they come into view"
+ , "[lists_page]")
+{
+   std::vector<int> made(1000, 0);
+   auto cp = basic_cell_composer(1000,
+      [&](std::size_t i)
+      {
+         ++made[i];
+         return share(margin({20, 2, 20, 2}, align_left(label("Item"))));
+      });
+   auto l = share(list(cp));
+   test_view tv{extent{200, 200}};
+   open(tv);
+   tv.view_.content(vscroller(hold(l)), box(bkd_color));
+   tv.view_.layout();
+   tv.draw();
+
+   // Item 0 is made to measure the row, then those in view.
+   auto n = std::count_if(
+      made.begin(), made.end(), [](int m) { return m > 0; });
+   CHECK(n < 20);
+   CHECK(made[999] == 0);
+}
+
+TEST_CASE("lists page: cells are let go of as they leave the view"
+ , "[lists_page]")
+{
+   for (bool manage : {true, false})
    {
-      std::vector<int> made(1000, 0);
-      auto cp = basic_cell_composer(1000,
+      std::vector<std::weak_ptr<element>> cells(100);
+      auto cp = basic_cell_composer(100,
          [&](std::size_t i)
          {
-            ++made[i];
-            return share(margin({20, 2, 20, 2}, align_left(label("Item"))));
+            auto e = share(label("Item"));
+            cells[i] = e;
+            return e;
          });
-      auto l = share(list(cp));
-      test_view tv{extent{200, 200}};
+      auto l = share(list(cp, manage));
+      auto sc = share(vscroller(hold(l)));
+      test_view tv{extent{200, 100}};
       open(tv);
-      tv.view_.content(vscroller(hold(l)), box(bkd_color));
+      tv.view_.content(hold(sc), box(bkd_color));
       tv.view_.layout();
       tv.draw();
+      REQUIRE(!cells[1].expired());
+      sc->valign(1);                            // to the end
+      tv.view_.layout();
+      tv.draw();
+      CHECK(cells[1].expired() == manage);
+   }
+}
 
-      // Item 0 is made to measure the row, then those in view.
-      auto n = std::count_if(made.begin(), made.end(), [](int m) { return m > 0; });
-      CHECK(n < 20);
-      CHECK(made[999] == 0);
-   }
-   SECTION("let go of as they leave it")
-   {
-      for (bool manage : {true, false})
-      {
-         std::vector<std::weak_ptr<element>> cells(100);
-         auto cp = basic_cell_composer(100,
-            [&](std::size_t i)
-            {
-               auto e = share(label("Item"));
-               cells[i] = e;
-               return e;
-            });
-         auto l = share(list(cp, manage));
-         auto sc = share(vscroller(hold(l)));
-         test_view tv{extent{200, 100}};
-         open(tv);
-         tv.view_.content(hold(sc), box(bkd_color));
-         tv.view_.layout();
-         tv.draw();
-         REQUIRE(!cells[1].expired());
-         sc->valign(1);                       // to the end
-         tv.view_.layout();
-         tv.draw();
-         CHECK(cells[1].expired() == manage);
-      }
-   }
-   SECTION("static limits")
+TEST_CASE("lists page: limits", "[lists_page]")
+{
+   test_view tv{extent{200, 200}};
+   basic_context bctx{tv.view_, tv.cnv};
+
+   SECTION("static")
    {
       auto cp = basic_cell_composer(100, 30, 10,
          [](std::size_t) { return share(label("Item")); });
-      test_view tv{extent{200, 200}};
-      basic_context bctx{tv.view_, tv.cnv};
-      auto l = list(cp);
-      auto lim = l.limits(bctx);
+      auto lim = list(cp).limits(bctx);
       CHECK(lim.min.x == 100);
       CHECK(lim.max.x == full_extent);
       CHECK(lim.min.y == 300);
@@ -227,10 +239,7 @@ TEST_CASE("lists page: cells", "[lists_page]")
    {
       auto cp = basic_hcell_composer(10,
          [](std::size_t) { return share(fixed_size({40, 20}, element{})); });
-      test_view tv{extent{200, 200}};
-      basic_context bctx{tv.view_, tv.cnv};
-      auto l = hlist(cp);
-      auto lim = l.limits(bctx);
+      auto lim = hlist(cp).limits(bctx);
       CHECK(lim.min.x == 400);
       CHECK(lim.min.y == 20);
    }

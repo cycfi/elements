@@ -150,13 +150,15 @@ namespace cycfi::elements
       // A window with a title bar is kept within its monitor's work area,
       // as macOS keeps one on its screen: none of it, the title bar and
       // the bottom included, goes past the screen's edge or under the
-      // taskbar. A bare window is where it is put.
+      // taskbar. A bare window is where it is put. The monitor is the one
+      // the window is on, not the one a larger frame would cover most:
+      // moved to a monitor of another scale, it would be scaled again.
       void keep_on_screen(HWND hwnd, RECT& frame)
       {
          if (!(GetWindowLongW(hwnd, GWL_STYLE) & WS_CAPTION))
             return;
          MONITORINFO mi{sizeof(mi)};
-         auto mon = MonitorFromRect(&frame, MONITOR_DEFAULTTONEAREST);
+         auto mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
          GetMonitorInfoW(mon, &mi);
          auto const& work = mi.rcWork;
          LONG const w = std::min(

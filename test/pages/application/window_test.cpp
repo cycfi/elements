@@ -135,6 +135,10 @@ TEST_CASE("window page: a window is gone once destroyed", "[window_page]")
 
 TEST_CASE("window page: a titled window stays on its screen", "[window_page]")
 {
+   // As in an app, which makes the process aware of each monitor's
+   // scale: a window moved to a monitor of another scale is scaled
+   // again (B16). Only the first app sets it, so make one here.
+   app _app("Screen");
    window win{"", window::standard, rect{20, 20, 340, 260}};
    win.size({20000, 20000});
    RECT frame;

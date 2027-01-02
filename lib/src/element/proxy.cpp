@@ -9,6 +9,43 @@
 
 namespace cycfi::elements
 {
+   namespace
+   {
+      // Prepares a proxy's subject, and restores it when the scope ends,
+      // on a throw too. What a prepare holds (scale_element's canvas state)
+      // must not outlive the call: the next one would restore a canvas
+      // that is gone.
+      class subject_scope
+      {
+      public:
+
+         subject_scope(proxy_base& proxy, context& ctx)
+          : _proxy{proxy}, _ctx{ctx}
+         {
+            proxy.prepare_subject(ctx);
+         }
+
+         subject_scope(proxy_base& proxy, context& ctx, point& p)
+          : _proxy{proxy}, _ctx{ctx}
+         {
+            proxy.prepare_subject(ctx, p);
+         }
+
+         ~subject_scope()
+         {
+            _proxy.restore_subject(_ctx);
+         }
+
+         subject_scope(subject_scope const&) = delete;
+         subject_scope& operator=(subject_scope const&) = delete;
+
+      private:
+
+         proxy_base&       _proxy;
+         context&          _ctx;
+      };
+   }
+
    view_limits proxy_base::limits(basic_context const& ctx) const
    {
       return subject().limits(ctx);
@@ -27,26 +64,22 @@ namespace cycfi::elements
    element* proxy_base::hit_test(context const& ctx, point p, bool leaf, bool control)
    {
       context sctx {ctx, &subject(), ctx.bounds};
-      prepare_subject(sctx, p);
-      auto r = subject().hit_test(sctx, p, leaf, control);
-      restore_subject(sctx);
-      return r;
+      subject_scope scope{*this, sctx, p};
+      return subject().hit_test(sctx, p, leaf, control);
    }
 
    void proxy_base::draw(context const& ctx)
    {
       context sctx {ctx, &subject(), ctx.bounds};
-      prepare_subject(sctx);
+      subject_scope scope{*this, sctx};
       subject().draw(sctx);
-      restore_subject(sctx);
    }
 
    void proxy_base::layout(context const& ctx)
    {
       context sctx {ctx, &subject(), ctx.bounds};
-      prepare_subject(sctx);
+      subject_scope scope{*this, sctx};
       subject().layout(sctx);
-      restore_subject(sctx);
    }
 
    void proxy_base::refresh(context const& ctx, element& e, int outward)
@@ -58,9 +91,8 @@ namespace cycfi::elements
       else
       {
          context sctx {ctx, &subject(), ctx.bounds};
-         prepare_subject(sctx);
+         subject_scope scope{*this, sctx};
          subject().refresh(sctx, e, outward);
-         restore_subject(sctx);
       }
    }
 
@@ -69,9 +101,8 @@ namespace cycfi::elements
    {
       element::refresh_each(ctx, targets);
       context sctx {ctx, &subject(), ctx.bounds};
-      prepare_subject(sctx);
+      subject_scope scope{*this, sctx};
       subject().refresh_each(sctx, targets);
-      restore_subject(sctx);
    }
 
    void proxy_base::in_context_do(context const& ctx, element& e, context_function f)
@@ -83,9 +114,8 @@ namespace cycfi::elements
       else
       {
          context sctx {ctx, &subject(), ctx.bounds};
-         prepare_subject(sctx);
+         subject_scope scope{*this, sctx};
          subject().in_context_do(sctx, e, f);
-         restore_subject(sctx);
       }
    }
 
@@ -154,63 +184,50 @@ namespace cycfi::elements
          return false;
 
       context sctx {ctx, &subject(), ctx.bounds};
-      prepare_subject(sctx, btn.pos);
-      auto r = subject().click(sctx, btn);
-      restore_subject(sctx);
-      return r;
+      subject_scope scope{*this, sctx, btn.pos};
+      return subject().click(sctx, btn);
    }
 
    void proxy_base::drag(context const& ctx, mouse_button btn)
    {
       context sctx {ctx, &subject(), ctx.bounds};
-      prepare_subject(sctx, btn.pos);
+      subject_scope scope{*this, sctx, btn.pos};
       subject().drag(sctx, btn);
-      restore_subject(sctx);
    }
 
    bool proxy_base::key(context const& ctx, key_info k)
    {
       context sctx {ctx, &subject(), ctx.bounds};
-      prepare_subject(sctx);
-      auto r = subject().key(sctx, k);
-      restore_subject(sctx);
-      return r;
+      subject_scope scope{*this, sctx};
+      return subject().key(sctx, k);
    }
 
    bool proxy_base::hotkey(context const& ctx, key_info k)
    {
       context sctx {ctx, &subject(), ctx.bounds};
-      prepare_subject(sctx);
-      auto r = subject().hotkey(sctx, k);
-      restore_subject(sctx);
-      return r;
+      subject_scope scope{*this, sctx};
+      return subject().hotkey(sctx, k);
    }
 
    bool proxy_base::text(context const& ctx, text_info info)
    {
       context sctx {ctx, &subject(), ctx.bounds};
-      prepare_subject(sctx);
-      auto r = subject().text(sctx, info);
-      restore_subject(sctx);
-      return r;
+      subject_scope scope{*this, sctx};
+      return subject().text(sctx, info);
    }
 
    bool proxy_base::cursor(context const& ctx, point p, cursor_tracking status)
    {
       context sctx {ctx, &subject(), ctx.bounds};
-      prepare_subject(sctx, p);
-      auto r = subject().cursor(sctx, p, status);
-      restore_subject(sctx);
-      return r;
+      subject_scope scope{*this, sctx, p};
+      return subject().cursor(sctx, p, status);
    }
 
    bool proxy_base::scroll(context const& ctx, point dir, point p)
    {
       context sctx {ctx, &subject(), ctx.bounds};
-      prepare_subject(sctx, p);
-      auto r = subject().scroll(sctx, dir, p);
-      restore_subject(sctx);
-      return r;
+      subject_scope scope{*this, sctx, p};
+      return subject().scroll(sctx, dir, p);
    }
 
    void proxy_base::enable(bool state)
@@ -257,9 +274,8 @@ namespace cycfi::elements
    {
       context sctx {ctx, &subject(), ctx.bounds};
       auto save = info.where;
-      prepare_subject(sctx, info.where);
+      subject_scope scope{*this, sctx, info.where};
       subject().track_drop(sctx, info, status);
-      restore_subject(sctx);
       info.where = save;
    }
 
@@ -267,9 +283,8 @@ namespace cycfi::elements
    {
       context sctx {ctx, &subject(), ctx.bounds};
       auto save = info.where;
-      prepare_subject(sctx, info.where);
+      subject_scope scope{*this, sctx, info.where};
       auto r = subject().drop(sctx, info);
-      restore_subject(sctx);
       info.where = save;
       return r;
    }

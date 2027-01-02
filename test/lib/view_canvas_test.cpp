@@ -7,8 +7,11 @@
    on a canvas of its own, which it keeps and lends to each. A canvas lent
    must be as new: an element that moves it and leaves it moved does not
    move the next one, and one lent while the kept one is in use is another.
+   An element that throws leaves nothing behind that the next event trips
+   on.
 =============================================================================*/
 #include "test_support.hpp"
+#include <stdexcept>
 #include <vector>
 
 using namespace cycfi::elements;
@@ -93,4 +96,104 @@ TEST_CASE("view canvas: a canvas lent is as new", "[view_canvas]")
       CHECK(t == m->transforms.front());
    for (auto const& b : m->view_bounds)
       CHECK(b == m->view_bounds.front());
+}
+
+namespace
+{
+   // A control that throws from its click, key or draw while `throws` is
+   // set, and counts the calls that return.
+   struct thrower : element
+   {
+      bool wants_control() const override { return true; }
+      bool wants_focus() const override   { return true; }
+
+      bool click(context const& /* ctx */, mouse_button btn) override
+      {
+         if (throws)
+            throw std::runtime_error{"click"};
+         ++(btn.down? presses : releases);
+         return true;
+      }
+
+      bool key(context const& /* ctx */, key_info /* k */) override
+      {
+         if (throws)
+            throw std::runtime_error{"key"};
+         ++keys;
+         return true;
+      }
+
+      void draw(context const& ctx) override
+      {
+         if (throws)
+            throw std::runtime_error{"draw"};
+         ctx.canvas.fill_style(colors::red);
+         ctx.canvas.fill_rect(ctx.bounds);
+         ++draws;
+      }
+
+      bool     throws = false;
+      int      presses = 0;
+      int      releases = 0;
+      int      keys = 0;
+      int      draws = 0;
+   };
+}
+
+TEST_CASE("view canvas: an event that throws leaves the view working",
+   "[view_canvas]")
+{
+   test_view tv{extent{100, 100}};
+#if defined(ELEMENTS_HOST_UI_LIBRARY_HEADLESS)
+   headless::open(tv.view_);
+#endif
+   auto t = share(thrower{});
+   tv.view_.content(hold(t));
+   tv.view_.layout();
+   tv.draw();
+
+   key_info const a{key_code::a, key_action::press, 0};
+
+   SECTION("a click")
+   {
+      t->throws = true;
+      CHECK_THROWS(tv.view_.click(left({50, 50}, true)));
+      t->throws = false;
+      tv.view_.click(left({50, 50}, false));
+      tv.view_.click(left({50, 50}, true));
+      tv.view_.click(left({50, 50}, false));
+      // The release after the press that threw goes nowhere: nothing
+      // was tracking it.
+      CHECK(t->presses == 1);
+      CHECK(t->releases == 1);
+   }
+
+   SECTION("a key")
+   {
+      // A click gives it the focus, which the keys go to.
+      tv.view_.click(left({50, 50}, true));
+      tv.view_.click(left({50, 50}, false));
+      t->throws = true;
+      CHECK_THROWS(tv.view_.key(a));
+      t->throws = false;
+      CHECK(tv.view_.key(a));
+      CHECK(t->keys == 1);
+   }
+
+   SECTION("a draw")
+   {
+      // On a canvas that is gone once the draw is, as a host's is.
+      {
+         offscreen_image offscr{tv.img};
+         canvas cnv{offscr.context()};
+         t->throws = true;
+         CHECK_THROWS(tv.view_.draw(cnv));
+         t->throws = false;
+      }
+      tv.view_.click(left({50, 50}, true));
+      tv.view_.click(left({50, 50}, false));
+      tv.draw();
+      CHECK(t->presses == 1);
+      CHECK(t->draws == 2);
+   }
 }

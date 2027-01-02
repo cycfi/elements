@@ -10,7 +10,7 @@
    as newline separated "text/plain". The cursor is placed and keys are
    sent through the headless host, so these cases run there.
 =============================================================================*/
-#include "test_support.hpp"
+#include "drop_test_support.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -36,8 +36,6 @@ namespace
 
 namespace
 {
-   auto constexpr bkd_color = rgba(35, 35, 37, 255);
-   auto constexpr cell_color = rgba(90, 90, 100, 255);
    auto constexpr cell_w = 40.0f;
    auto constexpr cell_h = 20.0f;
 
@@ -149,41 +147,6 @@ namespace
       return headless::cursor() == cursor_type::cross_hair;
    }
 
-   mouse_button left(point p, bool down)
-   {
-      mouse_button b{};
-      b.state = mouse_button::left;
-      b.down = down;
-      b.num_clicks = 1;
-      b.pos = p;
-      return b;
-   }
-
-   // A press and release at `p`.
-   void click_at(
-      view& v, point p, int mods = 0
-    , mouse_button::what state = mouse_button::left, int clicks = 1)
-   {
-      auto b = left(p, true);
-      b.modifiers = mods;
-      b.state = state;
-      b.num_clicks = clicks;
-      v.click(b);
-      b.down = false;
-      v.click(b);
-   }
-
-   void wait(view& v, std::chrono::milliseconds t = 1ms)
-   {
-      std::this_thread::sleep_for(t);
-      v.poll();
-   }
-
-   key_info press(key_code k, int mods = 0)
-   {
-      return key_info{k, key_action::press, mods};
-   }
-
    // What the application keeps: the names, and the calls it got.
    struct app_data
    {
@@ -205,252 +168,193 @@ namespace
       };
    }
 
-   // A list of `n` cells, 40x20 each, in a drop inserter with a margin
-   // of 10 (15 at the bottom), taking "text/plain".
-   struct list_fixture
+   // The insertion point of `f`, as drawn while the inserter has the focus.
+   int drawn_caret(inserter_fixture& f)
    {
+      f.tv.view_.layout();
+      fresh_journal(f.tv);
+      f.tv.draw();
+      return caret_gap(f.tv, *f.c, f.size());
+   }
+
+   // The names at `ix`, as newline separated text.
+   payload names_at(std::string const& names, sel const& ix)
+   {
+      std::string text;
+      for (auto i : ix)
+      {
+         if (!text.empty())
+            text += '\n';
+         text += names[i];
+      }
+      return payload{{"text/plain", text}};
+   }
+
+   // A list of a cell for each name, 40x20 each, in a drop inserter that
+   // takes "text/plain".
+   struct list_fixture : inserter_fixture
+   {
+      using list_ptr = std::shared_ptr<vlist>;
+
       // Horizontal: a row of the cells, an hlist.
-      explicit list_fixture(std::string names, bool horizontal = false)
-       : tv{extent{200, 400}, 2}
-       , across{horizontal}
-      {
-         data.names = std::move(names);
-         headless::open(tv.view_);
-         auto make = [](std::size_t)
-         {
-            return share(draggable(
-               fixed_size({cell_w, cell_h}, box(cell_color))));
-         };
-         if (horizontal)
-            list_ = share(hlist(
-               basic_hcell_composer(data.names.size(), make), false));
-         else
-            list_ = share(vlist(
-               basic_vcell_composer(data.names.size(), make), false));
-         di = share(drop_inserter(
-            margin({10, 10, 15, 10}, hold(list_)), {"text/plain"}));
-         tv.view_.content(align_left_top(hold(di)), box(bkd_color));
-         tv.view_.layout();
-         tv.draw();
-         s = find_subject<selection_list_element*>(di.get());
-         c = find_subject<composite_base*>(s);
-         REQUIRE(s);
-         REQUIRE(c);
-         connect();
-      }
+      explicit             list_fixture(
+                              std::string names, bool horizontal = false);
 
-      // The callbacks, as an application sets them.
-      void connect()
-      {
-         di->on_move = [this](std::size_t pos, sel const& ix)
-         {
-            data.moved.push_back({pos, ix});
-            move_indices(chars, pos, ix);
-            data.names.assign(chars.begin(), chars.end());
-         };
-         di->on_erase = [this](sel const& ix)
-         {
-            data.erased.push_back(ix);
-            erase_indices(chars, ix);
-            data.names.assign(chars.begin(), chars.end());
-         };
-         di->on_paste = [this](drop_info const& info, std::size_t ix)
-         {
-            if (!contains_plain_text(info.data))
-               return false;
-            data.dropped.push_back(ix);
-            auto text = get_plain_text(info.data);
-            std::string add;
-            for (char ch : text)
-            {
-               if (ch != '\n')
-                  add.push_back(ch);
-            }
-            data.names.insert(ix, add);
-            chars.assign(data.names.begin(), data.names.end());
-            list_->insert(ix, add.size());
-            return true;
-         };
-         di->on_select = [this](sel const& ix, std::size_t)
-         {
-            data.selected.push_back(ix);
-         };
-         chars.assign(data.names.begin(), data.names.end());
-      }
+      void                 connect();
+      void                 no_insertion_point() { di->on_paste = {}; }
+      void                 saves();
+      void                 draw() override;
 
-      // No callbacks of the insertion point: the inserter as it was
-      // before it had one.
-      void no_insertion_point() { di->on_paste = {}; }
+      rect                 row(std::size_t i)   { return item(i); }
+      rect                 inserter();
+      point                gap(std::size_t i);
+      int                  caret();
+      void                 select(std::size_t first, std::size_t last);
+      bool                 drop_at(payload const& pl, point p);
+      bool                 selected(sel const& ix, int start, int end) const;
+      bool                 in_step() const;
 
-      // A point on gap `i`'s line, a pixel into the cell after it, or
-      // the last cell for the end.
-      point gap(std::size_t i)
-      {
-         if (across)
-         {
-            if (i < size())
-               return {row(i).left + 1, row(i).top + cell_h / 2};
-            return {row(size()-1).right - 1, row(0).top + cell_h / 2};
-         }
-         if (i < size())
-            return {30, row(i).top + 1};
-         return {30, row(size()-1).bottom - 1};
-      }
-
-      void click_at(
-         point p, int mods = 0
-       , mouse_button::what state = mouse_button::left, int clicks = 1)
-      {
-         ::click_at(tv.view_, p, mods, state, clicks);
-         wait(tv.view_);
-         draw();
-      }
-
-      // The insertion point, as drawn while the inserter has the focus.
-      int caret()
-      {
-         fresh_journal(tv);
-         draw();
-         return caret_gap(tv, *c, size());
-      }
-
-      rect inserter()
-      {
-         rect r;
-         tv.view_.in_context_do(*di, [&](context const& ctx)
-         {
-            r = ctx.bounds;
-         });
-         return r;
-      }
-
-      // Save as newline separated names.
-      void saves()
-      {
-         di->on_copy = [this](sel const& ix)
-         {
-            data.saved.push_back(ix);
-            std::string text;
-            for (auto i : ix)
-            {
-               if (!text.empty())
-                  text += '\n';
-               text += data.names[i];
-            }
-            return payload{{"text/plain", text}};
-         };
-      }
-
-      void draw()
-      {
-         tv.view_.layout();
-         tv.draw();
-      }
-
-      rect row(std::size_t i)
-      {
-         rect r;
-         tv.view_.in_context_do(*c, [&](context const& ctx)
-         {
-            r = c->bounds_of(ctx, i);
-         });
-         return r;
-      }
-
-      void click(std::size_t i, int mods = 0)
-      {
-         auto b = left(center_point(row(i)), true);
-         b.modifiers = mods;
-         tv.view_.click(b);
-         b.down = false;
-         tv.view_.click(b);
-         wait(tv.view_);
-      }
-
-      // Select cells `first` to `last`, by clicks.
-      void select(std::size_t first, std::size_t last)
-      {
-         click(first);
-         if (last != first)
-            click(last, mod_shift);
-      }
-
-      bool key(key_code k, int mods = 0)
-      {
-         bool r = tv.view_.key(press(k, mods));
-         draw();
-         return r;
-      }
-
-      point below(std::size_t i) { return {30, row(i).bottom - 2}; }
-      point above(std::size_t i) { return {30, row(i).top + 2}; }
-
-      // Drag the selected cell `from` to `to` and let go.
-      void drag(std::size_t from, point to)
-      {
-         auto at = center_point(row(from));
-         tv.view_.click(left(at, true));
-         wait(tv.view_, 300ms);
-         headless::cursor_pos(tv.view_, to);
-         tv.view_.drag(left(to, true));
-         wait(tv.view_);
-         tv.draw();
-         tv.view_.click(left(to, false));
-         wait(tv.view_);
-         draw();
-      }
-
-      // Hover a drag of `pl` at `p`, and drop it there.
-      bool drop_at(payload const& pl, point p)
-      {
-         auto in = center_point(row(0));
-         headless::cursor_pos(tv.view_, in);
-         tv.view_.track_drop({pl, in}, cursor_tracking::entering);
-         tv.draw();
-         headless::cursor_pos(tv.view_, p);
-         tv.draw();
-         bool r = tv.view_.drop({pl, p});
-         draw();
-         return r;
-      }
-
-      bool undo()
-      {
-         bool r = tv.view_.undo();
-         draw();
-         return r;
-      }
-
-      bool redo()
-      {
-         bool r = tv.view_.redo();
-         draw();
-         return r;
-      }
-
-      sel selection() const { return s->get_selection(); }
-      std::size_t size() const { return c->items().size(); }
-
-      // The selection and its ends.
-      bool selected(sel const& ix, int start, int end) const
-      {
-         return selection() == ix
-            && s->get_select_start() == start
-            && s->get_select_end() == end;
-      }
-
-      // The list has a cell for each name.
-      bool in_step() const { return size() == data.names.size(); }
-
-      test_view                        tv;
-      bool                             across = false;
-      app_data                         data;
-      std::vector<char>                chars;
-      std::shared_ptr<vlist>           list_;
-      std::shared_ptr<drop_inserter_element> di;
-      selection_list_element*          s = nullptr;
-      composite_base*                  c = nullptr;
+      bool                 across = false;
+      app_data             data;
+      std::vector<char>    chars;
+      list_ptr             list_;
    };
+
+   list_fixture::list_fixture(std::string names, bool horizontal)
+    : inserter_fixture{extent{200, 400}, 2}
+    , across{horizontal}
+   {
+      data.names = std::move(names);
+      auto make = [](std::size_t)
+      {
+         return share(draggable(
+            fixed_size({cell_w, cell_h}, box(cell_color))));
+      };
+      if (horizontal)
+         list_ = share(hlist(
+            basic_hcell_composer(data.names.size(), make), false));
+      else
+         list_ = share(vlist(
+            basic_vcell_composer(data.names.size(), make), false));
+      open(list_, "text/plain");
+      draw();
+      connect();
+   }
+
+   // The callbacks, as an application sets them.
+   void list_fixture::connect()
+   {
+      di->on_move = [this](std::size_t pos, sel const& ix)
+      {
+         data.moved.push_back({pos, ix});
+         move_indices(chars, pos, ix);
+         data.names.assign(chars.begin(), chars.end());
+      };
+      di->on_erase = [this](sel const& ix)
+      {
+         data.erased.push_back(ix);
+         erase_indices(chars, ix);
+         data.names.assign(chars.begin(), chars.end());
+      };
+      di->on_paste = [this](drop_info const& info, std::size_t ix)
+      {
+         if (!contains_plain_text(info.data))
+            return false;
+         data.dropped.push_back(ix);
+         auto text = get_plain_text(info.data);
+         std::string add;
+         for (char ch : text)
+         {
+            if (ch != '\n')
+               add.push_back(ch);
+         }
+         data.names.insert(ix, add);
+         chars.assign(data.names.begin(), data.names.end());
+         list_->insert(ix, add.size());
+         return true;
+      };
+      di->on_select = [this](sel const& ix, std::size_t)
+      {
+         data.selected.push_back(ix);
+      };
+      chars.assign(data.names.begin(), data.names.end());
+   }
+
+   void list_fixture::saves()
+   {
+      di->on_copy = [this](sel const& ix)
+      {
+         data.saved.push_back(ix);
+         return names_at(data.names, ix);
+      };
+   }
+
+   void list_fixture::draw()
+   {
+      tv.view_.layout();
+      tv.draw();
+   }
+
+   rect list_fixture::inserter()
+   {
+      rect r;
+      tv.view_.in_context_do(*di, [&](context const& ctx)
+      {
+         r = ctx.bounds;
+      });
+      return r;
+   }
+
+   // A point on gap `i`'s line, a pixel into the cell after it, or the
+   // last cell for the end.
+   point list_fixture::gap(std::size_t i)
+   {
+      if (across)
+      {
+         if (i < size())
+            return {row(i).left + 1, row(i).top + cell_h / 2};
+         return {row(size()-1).right - 1, row(0).top + cell_h / 2};
+      }
+      if (i < size())
+         return {30, row(i).top + 1};
+      return {30, row(size()-1).bottom - 1};
+   }
+
+   int list_fixture::caret()
+   {
+      return drawn_caret(*this);
+   }
+
+   // Select cells `first` to `last`, by clicks.
+   void list_fixture::select(std::size_t first, std::size_t last)
+   {
+      click(first);
+      if (last != first)
+         click(last, mod_shift);
+   }
+
+   // Hover a drag of `pl` at `p`, and drop it there.
+   bool list_fixture::drop_at(payload const& pl, point p)
+   {
+      carry(pl, p);
+      bool r = tv.view_.drop({pl, p});
+      draw();
+      return r;
+   }
+
+   // The selection and its ends.
+   bool list_fixture::selected(sel const& ix, int start, int end) const
+   {
+      return selection() == ix
+         && s->get_select_start() == start
+         && s->get_select_end() == end;
+   }
+
+   // The list has a cell for each name.
+   bool list_fixture::in_step() const
+   {
+      return size() == data.names.size();
+   }
 }
 
 #endif // headless
@@ -1917,188 +1821,91 @@ namespace
 
    // `n` cells of 40x20 flowing in 130 pixels: three to a row. The
    // application keeps a name for each item, and the items, in order.
-   struct flow_fixture
+   struct flow_fixture : inserter_fixture
    {
-      explicit flow_fixture(std::string names_)
-       : tv{extent{300, 300}, 2}
-       , names{std::move(names_)}
-      {
-         headless::open(tv.view_);
-         for (std::size_t i = 0; i != names.size(); ++i)
-            items.push_back(make_flow_cell());
-         first = std::vector<element_ptr>(items.begin(), items.end());
-         flow_ = share(flow(items));
-         di = share(drop_inserter(
-            margin({10, 10, 15, 10}, hold(flow_)), {"text/plain"}));
-         tv.view_.content(
-            align_left_top(hsize(150, hold(di))), box(bkd_color));
-         relayout();
-         s = find_subject<selection_list_element*>(di.get());
-         REQUIRE(s);
-         connect();
-      }
+      using flow_ptr = std::shared_ptr<flow_element>;
 
-      void connect()
-      {
-         di->on_move = [this](std::size_t pos, sel const& ix)
-         {
-            std::vector<char> v(names.begin(), names.end());
-            move_indices(v, pos, ix);
-            names.assign(v.begin(), v.end());
-            move_indices(items, pos, ix);
-            items.reflow();
-         };
-         di->on_erase = [this](sel const& ix)
-         {
-            std::vector<char> v(names.begin(), names.end());
-            erase_indices(v, ix);
-            names.assign(v.begin(), v.end());
-            erase_indices(items, ix);
-            items.reflow();
-         };
-         di->on_paste = [this](drop_info const& info, std::size_t ix)
-         {
-            if (!contains_plain_text(info.data))
-               return false;
-            for (char ch : get_plain_text(info.data))
-            {
-               if (ch == '\n')
-                  continue;
-               names.insert(names.begin() + ix, ch);
-               items.insert(items.begin() + ix, make_flow_cell());
-               ++ix;
-            }
-            items.reflow();
-            return true;
-         };
-         di->on_copy = [this](sel const& ix)
-         {
-            std::string text;
-            for (auto i : ix)
-            {
-               if (!text.empty())
-                  text += '\n';
-               text += names[i];
-            }
-            return payload{{"text/plain", text}};
-         };
-      }
+      explicit                   flow_fixture(std::string names_);
 
-      void relayout()
-      {
-         tv.view_.layout();
-         tv.draw();
-         wait(tv.view_);
-         tv.view_.layout();
-         tv.draw();
-      }
+      void                       connect();
+      void                       draw() override      { relayout(); }
+      rect                       cell(std::size_t i)  { return item(i); }
+      int                        caret();
+      bool                       items_are(std::string const& order) const;
 
-      rect cell(std::size_t i)
-      {
-         rect r;
-         tv.view_.in_context_do(items.at(i), [&](context const& ctx)
-         {
-            r = ctx.bounds;
-         });
-         return r;
-      }
-
-      point left_of(std::size_t i)
-      {
-         return {cell(i).left + 2, cell(i).top + cell_h / 2};
-      }
-
-      point right_of(std::size_t i)
-      {
-         return {cell(i).right - 2, cell(i).top + cell_h / 2};
-      }
-
-      void click(std::size_t i, int mods = 0)
-      {
-         auto b = left(center_point(cell(i)), true);
-         b.modifiers = mods;
-         tv.view_.click(b);
-         b.down = false;
-         tv.view_.click(b);
-         wait(tv.view_);
-      }
-
-      void click_at(
-         point p, int mods = 0
-       , mouse_button::what state = mouse_button::left, int clicks = 1)
-      {
-         ::click_at(tv.view_, p, mods, state, clicks);
-         wait(tv.view_);
-         relayout();
-      }
-
-      // The insertion point, as drawn while the inserter has the focus.
-      int caret()
-      {
-         tv.view_.layout();
-         fresh_journal(tv);
-         tv.draw();
-         return caret_gap(tv, *flow_, items.size());
-      }
-
-      void drag(std::size_t from, point to)
-      {
-         auto at = center_point(cell(from));
-         tv.view_.click(left(at, true));
-         wait(tv.view_, 300ms);
-         headless::cursor_pos(tv.view_, to);
-         tv.view_.drag(left(to, true));
-         wait(tv.view_);
-         tv.draw();
-         tv.view_.click(left(to, false));
-         wait(tv.view_);
-         relayout();
-      }
-
-      bool key(key_code k, int mods = 0)
-      {
-         bool r = tv.view_.key(press(k, mods));
-         relayout();
-         return r;
-      }
-
-      bool undo()
-      {
-         bool r = tv.view_.undo();
-         relayout();
-         return r;
-      }
-
-      bool redo()
-      {
-         bool r = tv.view_.redo();
-         relayout();
-         return r;
-      }
-
-      sel selection() const { return s->get_selection(); }
-
-      // The items are the first ones, in the order of `order`.
-      bool items_are(std::string const& order) const
-      {
-         if (items.size() != order.size())
-            return false;
-         for (std::size_t i = 0; i != order.size(); ++i)
-         {
-            if (items[i] != first[order[i] - 'a'])
-               return false;
-         }
-         return true;
-      }
-
-      test_view                        tv;
-      std::string                      names;
-      flow_composite                   items;
-      std::vector<element_ptr>         first;
-      std::shared_ptr<flow_element>    flow_;
-      std::shared_ptr<drop_inserter_element> di;
-      selection_list_element*          s = nullptr;
+      std::string                names;
+      flow_composite             items;
+      std::vector<element_ptr>   first;
+      flow_ptr                   flow_;
    };
+
+   flow_fixture::flow_fixture(std::string names_)
+    : inserter_fixture{extent{300, 300}, 2}
+    , names{std::move(names_)}
+   {
+      for (std::size_t i = 0; i != names.size(); ++i)
+         items.push_back(make_flow_cell());
+      first = std::vector<element_ptr>(items.begin(), items.end());
+      flow_ = share(flow(items));
+      open(flow_, "text/plain", 150);
+      relayout();
+      connect();
+   }
+
+   // The callbacks, as an application sets them.
+   void flow_fixture::connect()
+   {
+      di->on_move = [this](std::size_t pos, sel const& ix)
+      {
+         std::vector<char> v(names.begin(), names.end());
+         move_indices(v, pos, ix);
+         names.assign(v.begin(), v.end());
+         move_indices(items, pos, ix);
+         items.reflow();
+      };
+      di->on_erase = [this](sel const& ix)
+      {
+         std::vector<char> v(names.begin(), names.end());
+         erase_indices(v, ix);
+         names.assign(v.begin(), v.end());
+         erase_indices(items, ix);
+         items.reflow();
+      };
+      di->on_paste = [this](drop_info const& info, std::size_t ix)
+      {
+         if (!contains_plain_text(info.data))
+            return false;
+         for (char ch : get_plain_text(info.data))
+         {
+            if (ch == '\n')
+               continue;
+            names.insert(names.begin() + ix, ch);
+            items.insert(items.begin() + ix, make_flow_cell());
+            ++ix;
+         }
+         items.reflow();
+         return true;
+      };
+      di->on_copy = [this](sel const& ix) { return names_at(names, ix); };
+   }
+
+   int flow_fixture::caret()
+   {
+      return drawn_caret(*this);
+   }
+
+   // The items are the first ones, in the order of `order`.
+   bool flow_fixture::items_are(std::string const& order) const
+   {
+      if (items.size() != order.size())
+         return false;
+      for (std::size_t i = 0; i != order.size(); ++i)
+      {
+         if (items[i] != first[order[i] - 'a'])
+            return false;
+      }
+      return true;
+   }
 }
 
 TEST_CASE("flow drop inserter undo: a move of scattered items"
@@ -2382,99 +2189,76 @@ namespace
       }
    };
 
-   struct look_fixture
+   struct look_fixture : inserter_fixture
    {
       look_fixture(
          arrangement a, std::size_t n, float scale = 1, float h = cell_h
-       , style_type style = style_type::region, bool own = false)
-       : tv{extent{300, 300}, scale}
-      {
-         headless::open(tv.view_);
-         auto make = [h, own](std::size_t) -> element_ptr
-         {
-            auto cell = margin({4, 4, 4, 4}
-             , fixed_size({cell_w - 8, h - 8}, box(cell_color)));
-            if (own)
-               return share(draggable(layer(cell, own_highlight{})));
-            return share(draggable(cell));
-         };
-         element_ptr items;
-         if (a == arrangement::list)
-         {
-            items = share(vlist(basic_vcell_composer(n, make), false));
-         }
-         else if (a == arrangement::row)
-         {
-            items = share(hlist(basic_hcell_composer(n, make), false));
-         }
-         else
-         {
-            for (std::size_t i = 0; i != n; ++i)
-               cells.push_back(make(i));
-            items = share(flow(cells));
-         }
-         di = share(drop_inserter(
-            margin({10, 10, 15, 10}, hold(items)), {"text/plain"}));
-         di->hilite = style;
-         tv.view_.content(
-            align_left_top(hsize(150, hold(di))), box(bkd_color));
-         s = find_subject<selection_list_element*>(di.get());
-         c = find_subject<composite_base*>(s);
-         REQUIRE(s);
-         REQUIRE(c);
-         select({});
-      }
+       , style_type style = style_type::region, bool own = false);
 
-      // As a flow needs it: laid out, then again once it has flowed.
-      void draw()
-      {
-         tv.view_.layout();
-         tv.draw();
-         wait(tv.view_);
-         tv.view_.layout();
-         tv.draw();
-      }
+      element_ptr          arrange(
+                              arrangement a, std::size_t n
+                            , float h, bool own);
+      void                 draw() override      { relayout(); }
+      void                 select(sel const& ix);
+      rect                 items_box();
+      std::array<int, 4>   at(point p);
 
-      void select(sel const& ix)
-      {
-         s->set_selection(ix);
-         draw();
-      }
-
-      rect item(std::size_t i)
-      {
-         rect r;
-         tv.view_.in_context_do(*c, [&](context const& ctx)
-         {
-            r = c->item_bounds(ctx, i);
-         });
-         return r;
-      }
-
-      rect items_box()
-      {
-         rect r;
-         tv.view_.in_context_do(*c, [&](context const& ctx)
-         {
-            r = ctx.bounds;
-         });
-         return r;
-      }
-
-      // The pixel at `p`, in the view's coordinates.
-      std::array<int, 4> at(point p)
-      {
-         auto const sc = tv.img.scale();
-         return pixel(
-            tv, int(std::floor(p.x * sc)), int(std::floor(p.y * sc)));
-      }
-
-      test_view                        tv;
-      flow_composite                   cells;
-      std::shared_ptr<drop_inserter_element> di;
-      selection_list_element*          s = nullptr;
-      composite_base*                  c = nullptr;
+      flow_composite       cells;
    };
+
+   look_fixture::look_fixture(
+      arrangement a, std::size_t n, float scale, float h
+    , style_type style, bool own)
+    : inserter_fixture{extent{300, 300}, scale}
+   {
+      open(arrange(a, n, h, own), "text/plain", 150);
+      di->hilite = style;
+      select({});
+   }
+
+   element_ptr look_fixture::arrange(
+      arrangement a, std::size_t n, float h, bool own)
+   {
+      auto make = [h, own](std::size_t) -> element_ptr
+      {
+         auto cell = margin({4, 4, 4, 4}
+          , fixed_size({cell_w - 8, h - 8}, box(cell_color)));
+         if (own)
+            return share(draggable(layer(cell, own_highlight{})));
+         return share(draggable(cell));
+      };
+      if (a == arrangement::list)
+         return share(vlist(basic_vcell_composer(n, make), false));
+      if (a == arrangement::row)
+         return share(hlist(basic_hcell_composer(n, make), false));
+      for (std::size_t i = 0; i != n; ++i)
+         cells.push_back(make(i));
+      return share(flow(cells));
+   }
+
+   void look_fixture::select(sel const& ix)
+   {
+      s->set_selection(ix);
+      draw();
+   }
+
+   rect look_fixture::items_box()
+   {
+      rect r;
+      tv.view_.in_context_do(*c, [&](context const& ctx)
+      {
+         r = ctx.bounds;
+      });
+      return r;
+   }
+
+   // The pixel at `p`, in the view's coordinates.
+   std::array<int, 4> look_fixture::at(point p)
+   {
+      auto const sc = tv.img.scale();
+      return pixel(
+         tv, int(std::floor(p.x * sc)), int(std::floor(p.y * sc)));
+   }
 
    // `fg` over the opaque `bg`, as a pixel's B, G, R.
    std::array<int, 3> over(color fg, color bg)

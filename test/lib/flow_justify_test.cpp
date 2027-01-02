@@ -49,44 +49,48 @@ namespace
          relayout();
       }
 
-      void relayout()
-      {
-         tv.view_.layout();
-         tv.draw();
-         std::this_thread::sleep_for(1ms);
-         tv.view_.poll();
-         tv.view_.layout();
-         tv.draw();
-      }
-
-      // The bounds of item `i`, from the left of the flow.
-      rect item(std::size_t i)
-      {
-         rect r;
-         tv.view_.in_context_do(*flow_, [&](context const& ctx)
-         {
-            r = flow_->item_bounds(ctx, i).move(-ctx.bounds.left, 0);
-         });
-         return r;
-      }
-
-      composite_base::insertion insertion(point p)
-      {
-         composite_base::insertion ins;
-         tv.view_.in_context_do(*flow_, [&](context const& ctx)
-         {
-            p = p.move(ctx.bounds.left, ctx.bounds.top);
-            ins = flow_->insertion_at(ctx, p);
-            ins.from = ins.from.move(-ctx.bounds.left, -ctx.bounds.top);
-            ins.to = ins.to.move(-ctx.bounds.left, -ctx.bounds.top);
-         });
-         return ins;
-      }
+      void relayout();
+      rect item(std::size_t i);
+      composite_base::insertion insertion(point p);
 
       test_view                        tv;
       flow_composite                   items;
       std::shared_ptr<flow_element>    flow_;
    };
+
+   void fixture::relayout()
+   {
+      tv.view_.layout();
+      tv.draw();
+      std::this_thread::sleep_for(1ms);
+      tv.view_.poll();
+      tv.view_.layout();
+      tv.draw();
+   }
+
+   // The bounds of item `i`, from the left of the flow.
+   rect fixture::item(std::size_t i)
+   {
+      rect r;
+      tv.view_.in_context_do(*flow_, [&](context const& ctx)
+      {
+         r = flow_->item_bounds(ctx, i).move(-ctx.bounds.left, 0);
+      });
+      return r;
+   }
+
+   composite_base::insertion fixture::insertion(point p)
+   {
+      composite_base::insertion ins;
+      tv.view_.in_context_do(*flow_, [&](context const& ctx)
+      {
+         p = p.move(ctx.bounds.left, ctx.bounds.top);
+         ins = flow_->insertion_at(ctx, p);
+         ins.from = ins.from.move(-ctx.bounds.left, -ctx.bounds.top);
+         ins.to = ins.to.move(-ctx.bounds.left, -ctx.bounds.top);
+      });
+      return ins;
+   }
 
    // The left edges of items `first` to `last`.
    std::vector<float> lefts(fixture& f, std::size_t first, std::size_t last)

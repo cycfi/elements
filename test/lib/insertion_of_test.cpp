@@ -42,71 +42,77 @@ namespace
          relayout();
       }
 
-      // Twice, for a flow, which lays out the view again once its rows
-      // change its limits.
-      void relayout()
-      {
-         for (int i = 0; i != 2; ++i)
-         {
-            tv.view_.layout();
-            tv.draw();
-            std::this_thread::sleep_for(1ms);
-            tv.view_.poll();
-         }
-      }
-
-      insertion of(composite_base& c, std::size_t index)
-      {
-         insertion r;
-         tv.view_.in_context_do(c, [&](context const& ctx)
-         {
-            r = c.insertion_of(ctx, index);
-         });
-         return r;
-      }
-
-      insertion at(composite_base& c, point p)
-      {
-         insertion r;
-         tv.view_.in_context_do(c, [&](context const& ctx)
-         {
-            r = c.insertion_at(ctx, p);
-         });
-         return r;
-      }
-
-      rect item(composite_base& c, std::size_t i)
-      {
-         rect r;
-         tv.view_.in_context_do(c, [&](context const& ctx)
-         {
-            r = c.item_bounds(ctx, i);
-         });
-         return r;
-      }
-
-      // For every gap, insertion_at at the middle of insertion_of's line
-      // is the same gap, and the same line.
-      bool round_trips(composite_base& c)
-      {
-         auto n = c.items().size();
-         for (std::size_t i = 0; i <= n; ++i)
-         {
-            auto ins = of(c, i);
-            auto mid = point{
-               (ins.from.x + ins.to.x) / 2, (ins.from.y + ins.to.y) / 2};
-            auto back = at(c, mid);
-            if (ins.index != i || back.index != i
-               || back.from != ins.from || back.to != ins.to)
-            {
-               return false;
-            }
-         }
-         return true;
-      }
+      void relayout();
+      insertion of(composite_base& c, std::size_t index);
+      insertion at(composite_base& c, point p);
+      rect item(composite_base& c, std::size_t i);
+      bool round_trips(composite_base& c);
 
       test_view tv;
    };
+
+   // Twice, for a flow, which lays out the view again once its rows
+   // change its limits.
+   void fixture::relayout()
+   {
+      for (int i = 0; i != 2; ++i)
+      {
+         tv.view_.layout();
+         tv.draw();
+         std::this_thread::sleep_for(1ms);
+         tv.view_.poll();
+      }
+   }
+
+   insertion fixture::of(composite_base& c, std::size_t index)
+   {
+      insertion r;
+      tv.view_.in_context_do(c, [&](context const& ctx)
+      {
+         r = c.insertion_of(ctx, index);
+      });
+      return r;
+   }
+
+   insertion fixture::at(composite_base& c, point p)
+   {
+      insertion r;
+      tv.view_.in_context_do(c, [&](context const& ctx)
+      {
+         r = c.insertion_at(ctx, p);
+      });
+      return r;
+   }
+
+   rect fixture::item(composite_base& c, std::size_t i)
+   {
+      rect r;
+      tv.view_.in_context_do(c, [&](context const& ctx)
+      {
+         r = c.item_bounds(ctx, i);
+      });
+      return r;
+   }
+
+   // For every gap, insertion_at at the middle of insertion_of's line
+   // is the same gap, and the same line.
+   bool fixture::round_trips(composite_base& c)
+   {
+      auto n = c.items().size();
+      for (std::size_t i = 0; i <= n; ++i)
+      {
+         auto ins = of(c, i);
+         auto mid = point{
+            (ins.from.x + ins.to.x) / 2, (ins.from.y + ins.to.y) / 2};
+         auto back = at(c, mid);
+         if (ins.index != i || back.index != i
+            || back.from != ins.from || back.to != ins.to)
+         {
+            return false;
+         }
+      }
+      return true;
+   }
 
    flow_composite cells(std::size_t n)
    {

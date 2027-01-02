@@ -8,7 +8,7 @@
    limits; the shares hold as the split is resized; the boundary sets the
    resize cursor; elsewhere, the mouse goes to the children.
 =============================================================================*/
-#include "test_support.hpp"
+#include "drop_test_support.hpp"
 #include <string>
 
 using namespace cycfi::elements;
@@ -41,16 +41,6 @@ namespace
       rect bounds;
       int clicks = 0;
    };
-
-   mouse_button left(point p, bool down)
-   {
-      mouse_button b{};
-      b.state = mouse_button::left;
-      b.down = down;
-      b.num_clicks = 1;
-      b.pos = p;
-      return b;
-   }
 
    void drag(view& v, point from, point to)
    {

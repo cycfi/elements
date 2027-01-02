@@ -8,7 +8,7 @@
    completes from the list, the completion selected, and the right arrow
    takes it.
 =============================================================================*/
-#include "test_support.hpp"
+#include "drop_test_support.hpp"
 #include <chrono>
 #include <string>
 #include <thread>
@@ -24,12 +24,6 @@ namespace
 #if defined(ELEMENTS_HOST_UI_LIBRARY_HEADLESS)
       headless::open(tv.view_);
 #endif
-   }
-
-   void wait(view& v)
-   {
-      std::this_thread::sleep_for(1ms);
-      v.poll();
    }
 
    void click(view& v, point p)

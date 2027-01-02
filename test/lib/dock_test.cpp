@@ -8,7 +8,7 @@
    it would dock, and docks on release; its title dragged out of the dock
    undocks it into its window.
 =============================================================================*/
-#include "test_support.hpp"
+#include "drop_test_support.hpp"
 #include <string>
 
 using namespace cycfi::elements;
@@ -27,16 +27,6 @@ namespace
       void draw(context const& ctx) override { bounds = ctx.bounds; }
       rect bounds;
    };
-
-   mouse_button left(point p, bool down)
-   {
-      mouse_button b{};
-      b.state = mouse_button::left;
-      b.down = down;
-      b.num_clicks = 1;
-      b.pos = p;
-      return b;
-   }
 
    // A dockable pane: a title, which drags it, over its content.
    auto make_pane(std::shared_ptr<dock_element> d, std::shared_ptr<slot> s)

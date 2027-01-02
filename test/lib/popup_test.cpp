@@ -9,7 +9,7 @@
    other, and stays in the view; a bubble's pointer is on the side facing
    the element.
 =============================================================================*/
-#include "test_support.hpp"
+#include "drop_test_support.hpp"
 #include <chrono>
 #include <thread>
 
@@ -24,12 +24,6 @@ namespace
 #if defined(ELEMENTS_HOST_UI_LIBRARY_HEADLESS)
       headless::open(tv.view_);
 #endif
-   }
-
-   void wait(view& v, std::chrono::milliseconds t)
-   {
-      std::this_thread::sleep_for(t);
-      v.poll();
    }
 
    // The tip a tooltip opened: the view's top layer.

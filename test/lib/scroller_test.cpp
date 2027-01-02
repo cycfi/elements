@@ -10,7 +10,7 @@
    the scroller, or to a knob only where the scroller cannot move, and
    stays with the one that took it.
 =============================================================================*/
-#include "test_support.hpp"
+#include "drop_test_support.hpp"
 #include <chrono>
 #include <thread>
 
@@ -26,16 +26,6 @@ namespace
       view_limits limits(basic_context const&) const override { return {size, size}; }
       point size;
    };
-
-   mouse_button left(point p, bool down)
-   {
-      mouse_button b{};
-      b.state = mouse_button::left;
-      b.down = down;
-      b.num_clicks = 1;
-      b.pos = p;
-      return b;
-   }
 
    // A 100 by 100 view holding a scroller over content of `size`.
    struct scroller_view : test_view

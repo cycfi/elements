@@ -10,7 +10,7 @@
    An element that throws leaves nothing behind that the next event trips
    on.
 =============================================================================*/
-#include "test_support.hpp"
+#include "drop_test_support.hpp"
 #include <stdexcept>
 #include <vector>
 
@@ -57,16 +57,6 @@ namespace
       std::vector<transform>        transforms;
       std::vector<rect>             view_bounds;
    };
-
-   mouse_button left(point p, bool down)
-   {
-      mouse_button b{};
-      b.state = mouse_button::left;
-      b.down = down;
-      b.num_clicks = 1;
-      b.pos = p;
-      return b;
-   }
 }
 
 TEST_CASE("view canvas: a canvas lent is as new", "[view_canvas]")

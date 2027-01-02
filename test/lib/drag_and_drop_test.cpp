@@ -7,7 +7,7 @@
    position and line, drop, move, erase, select, and its keys. The cursor
    is placed through the headless host, so the inserter cases run there.
 =============================================================================*/
-#include "test_support.hpp"
+#include "drop_test_support.hpp"
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -20,26 +20,8 @@ using namespace std::chrono_literals;
 
 namespace
 {
-   auto constexpr bkd_color = rgba(35, 35, 37, 255);
-   auto constexpr cell_color = rgba(90, 90, 100, 255);
    auto constexpr cell_w = 60.0f;
    auto constexpr cell_h = 20.0f;
-
-   mouse_button left(point p, bool down)
-   {
-      mouse_button b{};
-      b.state = mouse_button::left;
-      b.down = down;
-      b.num_clicks = 1;
-      b.pos = p;
-      return b;
-   }
-
-   void wait(view& v, std::chrono::milliseconds t = 1ms)
-   {
-      std::this_thread::sleep_for(t);
-      v.poll();
-   }
 
    // The bounding box of the pixels that differ between two images.
    struct changed
@@ -75,139 +57,88 @@ namespace
       return r;
    }
 
-   // A vertical list of `n` cells, 60x20 each, in a drop inserter with a
-   // 10 pixel margin (15 at the bottom) inside the inserter, so the
-   // cursor can be over the inserter but off the cells.
-   struct fixture
+   // A vertical list of `n` cells, 60x20 each, in a drop inserter.
+   struct fixture : inserter_fixture
    {
-      explicit fixture(std::size_t n)
-       : tv{extent{200, 200}}
-       , count{n}
-      {
-         headless::open(tv.view_);
-         auto cp = basic_vcell_composer(n,
-            [](std::size_t)
-            {
-               return share(draggable(
-                  fixed_size({cell_w, cell_h}, box(cell_color))));
-            });
-         list_ = share(vlist(cp, false));
-         di = share(drop_inserter(
-            margin({10, 10, 15, 10}, hold(list_)), {"text/uri-list"}));
-         tv.view_.content(align_left_top(hold(di)), box(bkd_color));
-         tv.view_.layout();
-         tv.draw();
-         s = find_subject<selection_list_element*>(di.get());
-         c = find_subject<composite_base*>(s);
-         REQUIRE(s);
-         REQUIRE(c);
-         tv.view_.in_context_do(*c, [&](context const& ctx)
-         {
-            list_bounds = ctx.bounds;
-         });
-      }
+      explicit                fixture(std::size_t n);
 
-      rect row(std::size_t i)
-      {
-         rect r;
-         tv.view_.in_context_do(*c, [&](context const& ctx)
-         {
-            r = c->bounds_of(ctx, i);
-         });
-         return r;
-      }
+      rect                    row(std::size_t i)   { return item(i); }
+      static indices          indices_of(std::size_t n);
+      int                     hover_emptied(point p);
+      changed                 line_at(point p);
+      changed                 line_after(point p);
+      void                    select(int start, int end);
 
-      // Hover a file drag at `p` and draw: sets the insertion position.
-      // The view starts tracking only over a cell, so the drag enters
-      // on the first one and then moves to `p`, where the view sends
-      // nothing more, as when the cursor is between events.
-      int hover(point p)
-      {
-         if (count)
-         {
-            auto in = center_point(row(0));
-            headless::cursor_pos(tv.view_, in);
-            tv.view_.track_drop({files, in}, cursor_tracking::entering);
-            tv.draw();
-         }
-         headless::cursor_pos(tv.view_, p);
-         tv.draw();
-         return di->insertion_pos();
-      }
-
-      // The same, over a list that has gone empty after the drag began.
-      int hover_emptied(point p)
-      {
-         hover(p);
-         list_->erase(indices_of(count));
-         count = 0;
-         tv.view_.layout();
-         tv.draw();
-         return di->insertion_pos();
-      }
-
-      static std::vector<std::size_t> indices_of(std::size_t n)
-      {
-         std::vector<std::size_t> ix;
-         for (std::size_t i = 0; i != n; ++i)
-            ix.push_back(i);
-         return ix;
-      }
-
-      // The pixels that hovering at `p` added over the plain drawing.
-      changed line_at(point p)
-      {
-         tv.view_.track_drop({files, p}, cursor_tracking::leaving);
-         tv.draw();
-         return line_after(p);
-      }
-
-      changed line_after(point p)
-      {
-         auto px = reinterpret_cast<std::uint8_t const*>(tv.img.pixels());
-         std::vector<std::uint8_t> plain(
-            px, px + 4 * std::size_t(tv.img.bitmap_size().x)
-            * std::size_t(tv.img.bitmap_size().y));
-         hover(p);
-         return diff(plain, tv.img);
-      }
-
-      // Drag the selected cell `from` to `to` and let go.
-      void drag(std::size_t from, point to)
-      {
-         auto at = center_point(row(from));
-         tv.view_.click(left(at, true));
-         wait(tv.view_, 300ms);
-         headless::cursor_pos(tv.view_, to);
-         tv.view_.drag(left(to, true));
-         wait(tv.view_);
-         tv.draw();
-         tv.view_.click(left(to, false));
-         wait(tv.view_);
-         tv.draw();
-      }
-
-      void select(int start, int end)
-      {
-         std::vector<std::size_t> ix;
-         for (int i = start; i <= end; ++i)
-            ix.push_back(i);
-         s->set_selection(ix);
-         s->update_selection(start, end);
-      }
-
-      point above(std::size_t i) { return {30, row(i).top + 2}; }
-      point below(std::size_t i) { return {30, row(i).bottom - 2}; }
-
-      test_view                        tv;
-      std::size_t                      count;
-      std::shared_ptr<vlist>           list_;
-      std::shared_ptr<drop_inserter_element> di;
-      selection_list_element*          s = nullptr;
-      composite_base*                  c = nullptr;
-      rect                             list_bounds;
-      payload files{{"text/uri-list", std::string{"file:///tmp/a.jpg"}}};
+      std::size_t             count;
+      std::shared_ptr<vlist>  list_;
+      rect                    list_bounds;
    };
+
+   fixture::fixture(std::size_t n)
+    : inserter_fixture{extent{200, 200}}
+    , count{n}
+   {
+      auto cp = basic_vcell_composer(n,
+         [](std::size_t)
+         {
+            return share(draggable(
+               fixed_size({cell_w, cell_h}, box(cell_color))));
+         });
+      list_ = share(vlist(cp, false));
+      open(list_, "text/uri-list");
+      tv.view_.layout();
+      tv.draw();
+      tv.view_.in_context_do(*c, [&](context const& ctx)
+      {
+         list_bounds = ctx.bounds;
+      });
+   }
+
+   fixture::indices fixture::indices_of(std::size_t n)
+   {
+      indices ix;
+      for (std::size_t i = 0; i != n; ++i)
+         ix.push_back(i);
+      return ix;
+   }
+
+   // Hovers over a list that has gone empty after the drag began.
+   int fixture::hover_emptied(point p)
+   {
+      hover(p);
+      list_->erase(indices_of(count));
+      count = 0;
+      tv.view_.layout();
+      tv.draw();
+      return di->insertion_pos();
+   }
+
+   // The pixels that hovering at `p` added over the plain drawing.
+   changed fixture::line_at(point p)
+   {
+      tv.view_.track_drop({files, p}, cursor_tracking::leaving);
+      tv.draw();
+      return line_after(p);
+   }
+
+   changed fixture::line_after(point p)
+   {
+      auto px = reinterpret_cast<std::uint8_t const*>(tv.img.pixels());
+      std::vector<std::uint8_t> plain(
+         px, px + 4 * std::size_t(tv.img.bitmap_size().x)
+         * std::size_t(tv.img.bitmap_size().y));
+      hover(p);
+      return diff(plain, tv.img);
+   }
+
+   void fixture::select(int start, int end)
+   {
+      std::vector<std::size_t> ix;
+      for (int i = start; i <= end; ++i)
+         ix.push_back(i);
+      s->set_selection(ix);
+      s->update_selection(start, end);
+   }
 
    // Move through the inserter's own callback, as an application does.
    struct movement
@@ -587,21 +518,6 @@ namespace
          };
       }
 
-      void click_cell(std::size_t i, int mods = 0)
-      {
-         auto b = left(center_point(row(i)), true);
-         b.modifiers = mods;
-         tv.view_.click(b);
-         b.down = false;
-         tv.view_.click(b);
-         wait(tv.view_);
-      }
-
-      bool key(key_code k, int mods = 0)
-      {
-         return tv.view_.key(key_info{k, key_action::press, mods});
-      }
-
       items_t                    items = {'a', 'b', 'c', 'd', 'e'};
       std::vector<sel>           selections;
       std::vector<std::size_t>   latests;
@@ -613,12 +529,12 @@ TEST_CASE("drop inserter: a click selects, a shift-click extends"
  , "[drag_and_drop]")
 {
    edit_record f;
-   f.click_cell(1);
+   f.click(1);
    REQUIRE(!f.selections.empty());
    CHECK(f.selections.back() == sel{1});
    CHECK(f.latests.back() == 1);
 
-   f.click_cell(3, mod_shift);
+   f.click(3, mod_shift);
    CHECK(f.selections.back() == sel{1, 2, 3});
    CHECK(f.latests.back() == 3);
 }
@@ -627,7 +543,7 @@ TEST_CASE("drop inserter: select all and the down arrow are reported"
  , "[drag_and_drop]")
 {
    edit_record f;
-   f.click_cell(1);
+   f.click(1);
    f.selections.clear();
    CHECK(f.key(key_code::a, mod_action));
    REQUIRE(!f.selections.empty());
@@ -636,7 +552,7 @@ TEST_CASE("drop inserter: select all and the down arrow are reported"
 
    // Down arrow moves a single selection on.
    f.s->select_none();
-   f.click_cell(1);
+   f.click(1);
    CHECK(f.selections.back() == sel{1});
    CHECK(f.key(key_code::down));
    CHECK(f.selections.back() == sel{2});
@@ -648,7 +564,7 @@ TEST_CASE("drop inserter: backspace erases the selection"
 {
    // Like delete, and it clears the selection.
    edit_record f;
-   f.click_cell(2);
+   f.click(2);
    CHECK(f.key(key_code::backspace));
    REQUIRE(f.erased.size() == 1);
    CHECK(f.erased.back() == sel{2});

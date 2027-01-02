@@ -7,7 +7,7 @@
    inserted, and the line that marks it. Items stacked in a column (the
    default, vlist, vtile) compare y; in a row (hlist, htile) compare x.
 =============================================================================*/
-#include "test_support.hpp"
+#include "drop_test_support.hpp"
 #include <cstdint>
 #include <vector>
 
@@ -17,9 +17,6 @@ using namespace std::chrono_literals;
 
 namespace
 {
-   auto constexpr bkd_color = rgba(35, 35, 37, 255);
-   auto constexpr cell_color = rgba(90, 90, 100, 255);
-
    auto cell()
    {
       return share(draggable(fixed_size({40, 20}, box(cell_color))));
@@ -210,25 +207,6 @@ TEST_CASE("insertion: tiles", "[insertion]")
 
 #if defined(ELEMENTS_HOST_UI_LIBRARY_HEADLESS)
 #if !defined(ARTIST_RECORDING)
-namespace
-{
-   mouse_button left(point p, bool down)
-   {
-      mouse_button b{};
-      b.state = mouse_button::left;
-      b.down = down;
-      b.num_clicks = 1;
-      b.pos = p;
-      return b;
-   }
-
-   void wait(view& v, std::chrono::milliseconds t = 1ms)
-   {
-      std::this_thread::sleep_for(t);
-      v.poll();
-   }
-}
-
 namespace
 {
    // The smallest box around the pixels that differ.

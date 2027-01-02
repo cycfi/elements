@@ -7,7 +7,7 @@
    Selection, insertion, move and erase. The cursor is placed through the
    headless host, so these cases run there.
 =============================================================================*/
-#include "test_support.hpp"
+#include "drop_test_support.hpp"
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -20,174 +20,97 @@ using namespace std::chrono_literals;
 
 namespace
 {
-   auto constexpr bkd_color = rgba(35, 35, 37, 255);
-   auto constexpr cell_color = rgba(90, 90, 100, 255);
    auto constexpr cell_w = 40.0f;
    auto constexpr cell_h = 20.0f;
-
-   mouse_button left(point p, bool down)
-   {
-      mouse_button b{};
-      b.state = mouse_button::left;
-      b.down = down;
-      b.num_clicks = 1;
-      b.pos = p;
-      return b;
-   }
-
-   void wait(view& v, std::chrono::milliseconds t = 1ms)
-   {
-      std::this_thread::sleep_for(t);
-      v.poll();
-   }
 
    using cell_type = proxy<
       std::decay_t<decltype(fixed_size({1, 1}, box(cell_color)))>
     , draggable_element
    >;
 
-   // `n` cells of 40x20 flowing in 130 pixels: three to a row. The
-   // inserter has a 10 pixel margin (15 at the bottom) around the flow.
-   struct fixture
+   // `n` cells of 40x20 flowing in 130 pixels: three to a row.
+   struct fixture : inserter_fixture
    {
-      explicit fixture(std::size_t n)
-       : tv{extent{300, 300}}
-      {
-         headless::open(tv.view_);
-         for (std::size_t i = 0; i != n; ++i)
-         {
-            auto c = share(draggable(
-               fixed_size({cell_w, cell_h}, box(cell_color))));
-            cells.push_back(c);
-            items.push_back(c);
-         }
-         flow_ = share(flow(items));
-         di = share(drop_inserter(
-            margin({10, 10, 15, 10}, hold(flow_)), {"text/uri-list"}));
-         tv.view_.content(
-            align_left_top(hsize(150, hold(di))), box(bkd_color));
-         relayout();
-         s = find_subject<selection_list_element*>(di.get());
-         c = find_subject<composite_base*>(s);
-         REQUIRE(s);
-         REQUIRE(c);
-      }
+      using cell_ptr = std::shared_ptr<cell_type>;
+      using flow_ptr = std::shared_ptr<flow_element>;
 
-      // The flow lays out its rows, then asks for the view's layout
-      // again, now that its height follows them.
-      void relayout()
-      {
-         tv.view_.layout();
-         tv.draw();
-         wait(tv.view_);
-         tv.view_.layout();
-         tv.draw();
-      }
+      explicit                fixture(std::size_t n);
 
-      rect flow_bounds()
-      {
-         rect r;
-         tv.view_.in_context_do(*flow_, [&](context const& ctx)
-         {
-            r = ctx.bounds;
-         });
-         return r;
-      }
+      rect                    flow_bounds();
+      rect                    cell(std::size_t i);
+      rect                    row(std::size_t i);
+      rect                    item(std::size_t i) override;
+      indices                 selected_cells() const;
 
-      // The bounds of a cell, as drawn.
-      rect cell(std::size_t i)
-      {
-         rect r;
-         tv.view_.in_context_do(*cells[i], [&](context const& ctx)
-         {
-            r = ctx.bounds;
-         });
-         return r;
-      }
-
-      // The bounds of a row of the flow.
-      rect row(std::size_t i)
-      {
-         rect r;
-         tv.view_.in_context_do(*flow_, [&](context const& ctx)
-         {
-            r = flow_->bounds_of(ctx, i);
-         });
-         return r;
-      }
-
-      point left_of(std::size_t i)
-      {
-         return {cell(i).left + 2, cell(i).top + cell_h / 2};
-      }
-
-      point right_of(std::size_t i)
-      {
-         return {cell(i).right - 2, cell(i).top + cell_h / 2};
-      }
-
-      // Hover a file drag at `p` and draw: sets the insertion position.
-      // The drag enters on the first cell, then the cursor goes to `p`.
-      int hover(point p)
-      {
-         if (!cells.empty())
-         {
-            auto in = center_point(cell(0));
-            headless::cursor_pos(tv.view_, in);
-            tv.view_.track_drop({files, in}, cursor_tracking::entering);
-            tv.draw();
-         }
-         headless::cursor_pos(tv.view_, p);
-         tv.draw();
-         return di->insertion_pos();
-      }
-
-      // Drag cell `from` to `to` and let go.
-      void drag(std::size_t from, point to)
-      {
-         auto at = center_point(cell(from));
-         tv.view_.click(left(at, true));
-         wait(tv.view_, 300ms);
-         headless::cursor_pos(tv.view_, to);
-         tv.view_.drag(left(to, true));
-         wait(tv.view_);
-         tv.draw();
-         tv.view_.click(left(to, false));
-         wait(tv.view_);
-         tv.draw();
-      }
-
-      void click(std::size_t i, int mods = 0)
-      {
-         auto b = left(center_point(cell(i)), true);
-         b.modifiers = mods;
-         tv.view_.click(b);
-         b.down = false;
-         tv.view_.click(b);
-         wait(tv.view_);
-      }
-
-      // The cells whose own selected flag is set.
-      std::vector<std::size_t> selected_cells() const
-      {
-         std::vector<std::size_t> r;
-         for (std::size_t i = 0; i != cells.size(); ++i)
-         {
-            if (cells[i]->is_selected())
-               r.push_back(i);
-         }
-         return r;
-      }
-
-      test_view                        tv;
-      flow_composite                   items;
-      std::vector<std::shared_ptr<cell_type>> cells;
-      std::shared_ptr<flow_element>    flow_;
-      std::shared_ptr<drop_inserter_element> di;
-      selection_list_element*          s = nullptr;
-      composite_base*                  c = nullptr;
-      payload files{{"text/uri-list", std::string{"file:///tmp/a.jpg"}}};
+      flow_composite          items;
+      std::vector<cell_ptr>   cells;
+      flow_ptr                flow_;
    };
+
+   fixture::fixture(std::size_t n)
+    : inserter_fixture{extent{300, 300}}
+   {
+      for (std::size_t i = 0; i != n; ++i)
+      {
+         auto c = share(draggable(
+            fixed_size({cell_w, cell_h}, box(cell_color))));
+         cells.push_back(c);
+         items.push_back(c);
+      }
+      flow_ = share(flow(items));
+      open(flow_, "text/uri-list", 150);
+      relayout();
+   }
+
+   rect fixture::flow_bounds()
+   {
+      rect r;
+      tv.view_.in_context_do(*flow_, [&](context const& ctx)
+      {
+         r = ctx.bounds;
+      });
+      return r;
+   }
+
+   // The bounds of a cell, as drawn, wherever it has moved to.
+   rect fixture::cell(std::size_t i)
+   {
+      rect r;
+      tv.view_.in_context_do(*cells[i], [&](context const& ctx)
+      {
+         r = ctx.bounds;
+      });
+      return r;
+   }
+
+   // The bounds of a row of the flow.
+   rect fixture::row(std::size_t i)
+   {
+      rect r;
+      tv.view_.in_context_do(*flow_, [&](context const& ctx)
+      {
+         r = flow_->bounds_of(ctx, i);
+      });
+      return r;
+   }
+
+   // The cells are found by themselves, not by the flow's own account.
+   rect fixture::item(std::size_t i)
+   {
+      return cell(i);
+   }
+
+   // The cells whose own selected flag is set.
+   fixture::indices fixture::selected_cells() const
+   {
+      indices r;
+      for (std::size_t i = 0; i != cells.size(); ++i)
+      {
+         if (cells[i]->is_selected())
+            r.push_back(i);
+      }
+      return r;
+   }
 
    using sel = std::vector<std::size_t>;
 }
@@ -441,11 +364,6 @@ namespace
             selections.push_back(ix);
             latests.push_back(latest);
          };
-      }
-
-      bool key(key_code k, int mods = 0)
-      {
-         return tv.view_.key(key_info{k, key_action::press, mods});
       }
 
       std::vector<sel>           selections;

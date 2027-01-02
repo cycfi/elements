@@ -8,7 +8,7 @@
    open, pointing at another item beside it switches to that item's menu.
    Choosing an item closes every menu it was reached through.
 =============================================================================*/
-#include "test_support.hpp"
+#include "drop_test_support.hpp"
 #include <chrono>
 #include <memory>
 #include <random>
@@ -22,7 +22,7 @@ using namespace std::chrono_literals;
 
 namespace
 {
-   void wait(view& v)
+   void poll_thrice(view& v)
    {
       for (int i = 0; i != 3; ++i)
       {
@@ -31,27 +31,17 @@ namespace
       }
    }
 
-   mouse_button left(point p, bool down)
-   {
-      mouse_button b{};
-      b.state = mouse_button::left;
-      b.down = down;
-      b.num_clicks = 1;
-      b.pos = p;
-      return b;
-   }
-
    void click(view& v, point p)
    {
       v.click(left(p, true));
       v.click(left(p, false));
-      wait(v);
+      poll_thrice(v);
    }
 
    void point_at(view& v, point p)
    {
       v.cursor(p, cursor_tracking::hovering);
-      wait(v);
+      poll_thrice(v);
    }
 
    rect bounds_of(view& v, element& e)
@@ -225,14 +215,14 @@ TEST_CASE("submenu: Left and Right move across the bar", "[submenu]")
    // Into the menu, then to the next menu in the bar, and back, wrapping.
    f.tv.view_.key(key_info{key_code::down, key_action::press, 0});
    f.tv.view_.key(key_info{key_code::right, key_action::press, 0});
-   wait(f.tv.view_);
+   poll_thrice(f.tv.view_);
    CHECK(f.edit->is_selected());
    CHECK(!f.file->is_selected());
    CHECK(f.layers() == base + 1);
 
    f.tv.view_.key(key_info{key_code::down, key_action::press, 0});
    f.tv.view_.key(key_info{key_code::right, key_action::press, 0});
-   wait(f.tv.view_);
+   poll_thrice(f.tv.view_);
    CHECK(f.file->is_selected());
    CHECK(f.layers() == base + 1);
 }
@@ -245,7 +235,7 @@ TEST_CASE("submenu: Left closes a submenu and keeps its item", "[submenu]")
    auto press = [&](key_code k)
    {
       v.key(key_info{k, key_action::press, 0});
-      wait(v);
+      poll_thrice(v);
    };
 
    click(v, center(bounds_of(v, *f.file)));
@@ -284,7 +274,7 @@ TEST_CASE("submenu: Escape closes one menu, Enter picks", "[submenu]")
    auto press = [&](key_code k)
    {
       v.key(key_info{k, key_action::press, 0});
-      wait(v);
+      poll_thrice(v);
    };
 
    click(v, center(bounds_of(v, *f.file)));
@@ -350,30 +340,9 @@ namespace
 
       using group = std::vector<item_ptr>;
 
-      int open() const
-      {
-         return int(tv.view_.layers().size()) - int(base);
-      }
-
-      static int selected(group const& g)
-      {
-         int n = 0;
-         for (auto& i : g)
-            n += i->is_selected();
-         return n;
-      }
-
-      // The menu the keys go to: the deepest one open.
-      group const* top() const
-      {
-         switch (open())
-         {
-            case 1:  return file->is_selected()? &file_g : &edit_g;
-            case 2:  return &recent_g;
-            case 3:  return &deep_g;
-            default: return nullptr;
-         }
-      }
+      int open() const;
+      static int selected(group const& g);
+      group const* top() const;
 
       mutable test_view tv;
       item_ptr file, edit, help, new_, disabled, recent, alpha, deep;
@@ -382,6 +351,31 @@ namespace
       std::size_t base = 0;
       int picks = 0;
    };
+
+   int deep_fixture::open() const
+   {
+      return int(tv.view_.layers().size()) - int(base);
+   }
+
+   int deep_fixture::selected(group const& g)
+   {
+      int n = 0;
+      for (auto& i : g)
+         n += i->is_selected();
+      return n;
+   }
+
+   // The menu the keys go to: the deepest one open.
+   deep_fixture::group const* deep_fixture::top() const
+   {
+      switch (open())
+      {
+         case 1:  return file->is_selected()? &file_g : &edit_g;
+         case 2:  return &recent_g;
+         case 3:  return &deep_g;
+         default: return nullptr;
+      }
+   }
 
    void settle(view& v)
    {
@@ -557,18 +551,8 @@ namespace
 
       std::size_t layers() { return tv.view_.layers().size(); }
 
-      void press(key_code k)
-      {
-         tv.view_.key(key_info{k, key_action::press, 0});
-         wait(tv.view_);
-      }
-
-      void type(char32_t ch)
-      {
-         tv.view_.text(text_info{ch, 0});
-         wait(tv.view_);
-      }
-
+      void press(key_code k);
+      void type(char32_t ch);
       std::u32string typed() { return std::u32string{text->get_text()}; }
 
       test_view tv;
@@ -577,6 +561,18 @@ namespace
       std::shared_ptr<basic_button_menu> button;
       int opened = 0;
    };
+
+   void focus_fixture::press(key_code k)
+   {
+      tv.view_.key(key_info{k, key_action::press, 0});
+      poll_thrice(tv.view_);
+   }
+
+   void focus_fixture::type(char32_t ch)
+   {
+      tv.view_.text(text_info{ch, 0});
+      poll_thrice(tv.view_);
+   }
 }
 
 TEST_CASE("submenu: the focus goes back when a bar's menu closes", "[submenu]")
@@ -682,7 +678,7 @@ TEST_CASE("submenu: with no menu open, a bar leaves Escape and Enter alone"
       click(v, center(bounds_of(v, *f.file)));
       REQUIRE(f.layers() == base + 1);
       CHECK(v.key(k));
-      wait(v);
+      poll_thrice(v);
       CHECK(f.layers() == base);
       CHECK(f.opened == 0);
    }
@@ -754,7 +750,7 @@ TEST_CASE("submenu: the wheel scrolls a menu while its submenu is open"
    // A new wheel gesture: longer than 100 ms since the last event.
    std::this_thread::sleep_for(std::chrono::milliseconds{150});
    v.scroll({0, -20}, p);
-   wait(v);
+   poll_thrice(v);
    CHECK(f.sc->valign() > 0);
    CHECK(f.layers() == base + 1);            // no longer beside its item
 }
@@ -773,7 +769,7 @@ TEST_CASE("submenu: a click in a scrolled list of a menu leaves the list"
    // Scroll the list, then click a maker in view without pointing first.
    auto const list_bounds = bounds_of(v, *f.sc);
    v.scroll({0, -300}, center(list_bounds));
-   wait(v);
+   poll_thrice(v);
    f.tv.draw();
    auto const scrolled = f.sc->valign();
    REQUIRE(scrolled > 0);
@@ -799,76 +795,13 @@ namespace
    // plugins.
    struct nested_menu
    {
-      nested_menu()
-       : tv{extent{400, 300}}
-      {
-#if defined(ELEMENTS_HOST_UI_LIBRARY_HEADLESS)
-         headless::open(tv.view_);
-#endif
-         title = share(menu_item("Slot"));
-         fx1 = share(menu_item("FX 1"));
-         fx2 = share(menu_item("FX 2"));
-         rescan = share(menu_item("Rescan Plugins"));
-         vector_composite<vtile_element> list;
-         for (int i = 0; i != 72; ++i)
-         {
-            auto m = share(menu_item("Maker " + std::to_string(i)));
-            auto a = share(menu_item("Plugin A"));
-            a->on_click = [this, i]{ picked = i; };
-            m->menu(hsize(100, layer(
-               vtile(hold(a), menu_item("Plugin B")), panel{})));
-            makers.push_back(m);
-            firsts.push_back(a);
-            list.push_back(share(hold(m)));
-         }
-         sc = share(vscroller(htile(list, hsize(4, box(colors::black)))));
-         title->menu(hsize(150, layer(
-            vtile(
-               hold(fx1), hold(fx2), vsize(150, hold(sc))
-             , menu_item_spacer(), hold(rescan)
-            )
-          , panel{})));
-         tv.view_.content(
-            align_left_top(hmin(hold(title))), box(colors::black));
-         tv.view_.layout();
-         tv.draw();
-         base = layers();
-         click(tv.view_, center(bounds_of(tv.view_, *title)));
-      }
+      nested_menu();
 
       std::size_t layers() { return tv.view_.layers().size(); }
       bool open() { return layers() > base; }
 
-      bool press(key_code k)
-      {
-         bool r = tv.view_.key(key_info{k, key_action::press, 0});
-         wait(tv.view_);
-         tv.draw();
-         return r;
-      }
-
-      // The selected rows, by name: F1, F2, M<i>, R, and P<i> for a
-      // first plugin unless outer_only. A closed submenu may keep its
-      // selection: it is cleared when the submenu opens.
-      std::string selected(bool outer_only = false)
-      {
-         std::string s;
-         auto add = [&](std::string n) { s += (s.empty()? "" : " ") + n; };
-         if (fx1->is_selected())
-            add("F1");
-         if (fx2->is_selected())
-            add("F2");
-         for (std::size_t i = 0; i != makers.size(); ++i)
-            if (makers[i]->is_selected())
-               add("M" + std::to_string(i));
-         for (std::size_t i = 0; !outer_only && i != firsts.size(); ++i)
-            if (firsts[i]->is_selected())
-               add("P" + std::to_string(i));
-         if (rescan->is_selected())
-            add("R");
-         return s;
-      }
-
+      bool press(key_code k);
+      std::string selected(bool outer_only = false);
       rect list_bounds() { return bounds_of(tv.view_, *sc); }
       rect row(int i) { return bounds_of(tv.view_, *makers[i]); }
 
@@ -879,6 +812,73 @@ namespace
       std::shared_ptr<scroller_base> sc;
       int picked = -1;
    };
+
+   nested_menu::nested_menu()
+    : tv{extent{400, 300}}
+   {
+#if defined(ELEMENTS_HOST_UI_LIBRARY_HEADLESS)
+      headless::open(tv.view_);
+#endif
+      title = share(menu_item("Slot"));
+      fx1 = share(menu_item("FX 1"));
+      fx2 = share(menu_item("FX 2"));
+      rescan = share(menu_item("Rescan Plugins"));
+      vector_composite<vtile_element> list;
+      for (int i = 0; i != 72; ++i)
+      {
+         auto m = share(menu_item("Maker " + std::to_string(i)));
+         auto a = share(menu_item("Plugin A"));
+         a->on_click = [this, i]{ picked = i; };
+         m->menu(hsize(100, layer(
+            vtile(hold(a), menu_item("Plugin B")), panel{})));
+         makers.push_back(m);
+         firsts.push_back(a);
+         list.push_back(share(hold(m)));
+      }
+      sc = share(vscroller(htile(list, hsize(4, box(colors::black)))));
+      title->menu(hsize(150, layer(
+         vtile(
+            hold(fx1), hold(fx2), vsize(150, hold(sc))
+          , menu_item_spacer(), hold(rescan)
+         )
+       , panel{})));
+      tv.view_.content(
+         align_left_top(hmin(hold(title))), box(colors::black));
+      tv.view_.layout();
+      tv.draw();
+      base = layers();
+      click(tv.view_, center(bounds_of(tv.view_, *title)));
+   }
+
+   bool nested_menu::press(key_code k)
+   {
+      bool r = tv.view_.key(key_info{k, key_action::press, 0});
+      poll_thrice(tv.view_);
+      tv.draw();
+      return r;
+   }
+
+   // The selected rows, by name: F1, F2, M<i>, R, and P<i> for a
+   // first plugin unless outer_only. A closed submenu may keep its
+   // selection: it is cleared when the submenu opens.
+   std::string nested_menu::selected(bool outer_only)
+   {
+      std::string s;
+      auto add = [&](std::string n) { s += (s.empty()? "" : " ") + n; };
+      if (fx1->is_selected())
+         add("F1");
+      if (fx2->is_selected())
+         add("F2");
+      for (std::size_t i = 0; i != makers.size(); ++i)
+         if (makers[i]->is_selected())
+            add("M" + std::to_string(i));
+      for (std::size_t i = 0; !outer_only && i != firsts.size(); ++i)
+         if (firsts[i]->is_selected())
+            add("P" + std::to_string(i));
+      if (rescan->is_selected())
+         add("R");
+      return s;
+   }
 }
 
 TEST_CASE("menu keys: down from FX 2 into the list, and up out of it"
@@ -952,7 +952,7 @@ TEST_CASE("menu keys: right opens a maker's submenu, left comes back"
    nested_menu m;
    REQUIRE(m.open());
    m.tv.view_.scroll({0, -100}, center(m.list_bounds()));
-   wait(m.tv.view_);
+   poll_thrice(m.tv.view_);
    m.tv.draw();
    int i = 0;
    while (!m.row(i).includes(center(m.list_bounds())))
@@ -991,7 +991,7 @@ TEST_CASE("menu keys: after the wheel, from the selected row", "[menu_keys]")
    REQUIRE(m.open());
    enter_list(m, 0);
    m.tv.view_.scroll({0, -300}, center(m.list_bounds()));
-   wait(m.tv.view_);
+   poll_thrice(m.tv.view_);
    m.tv.draw();
    REQUIRE(m.sc->valign() > 0);
    m.press(key_code::down);
@@ -1009,7 +1009,7 @@ TEST_CASE(
       REQUIRE(m.open());
       enter_list(m, 0);
       m.tv.view_.scroll({0, -300}, center(m.list_bounds()));
-      wait(m.tv.view_);
+      poll_thrice(m.tv.view_);
       m.tv.draw();
       REQUIRE(m.sc->valign() > 0);
       m.press(k);
@@ -1056,7 +1056,7 @@ TEST_CASE("menu keys, one list: down scrolls a row into view, no more"
    auto press = [&](key_code k)
    {
       v.key(key_info{k, key_action::press, 0});
-      wait(v);
+      poll_thrice(v);
       f.tv.draw();
    };
    auto const lb = bounds_of(v, *f.sc);

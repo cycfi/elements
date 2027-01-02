@@ -9,7 +9,7 @@
    in that order; a click on a window's body stays with the window; a
    floating element keeps its top left as it takes its subject's size.
 =============================================================================*/
-#include "test_support.hpp"
+#include "drop_test_support.hpp"
 #include <chrono>
 #include <thread>
 
@@ -49,16 +49,6 @@ namespace
          std::this_thread::sleep_for(std::chrono::milliseconds{10});
          v.poll();
       }
-   }
-
-   mouse_button left(point p, bool down)
-   {
-      mouse_button b{};
-      b.state = mouse_button::left;
-      b.down = down;
-      b.num_clicks = 1;
-      b.pos = p;
-      return b;
    }
 }
 

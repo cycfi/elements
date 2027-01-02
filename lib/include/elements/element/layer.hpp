@@ -94,7 +94,10 @@ namespace cycfi::elements
 
       void                 draw(context const& ctx) override;
       void                 refresh(context const& ctx, element& element, int outward = 0) override;
-      void                 refresh_each(context const& ctx, std::span<refresh_target const> targets) override;
+      void                 refresh_each(
+                              context const& ctx
+                            , std::span<refresh_target const> targets
+                           ) override;
       void                 in_context_do(context const& ctx, element& e, context_function f) override;
       hit_info             hit_element(context const& ctx, point p, bool control) const override;
       bool                 key(context const& ctx, key_info k) override;

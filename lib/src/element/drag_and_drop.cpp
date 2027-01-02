@@ -139,8 +139,10 @@ namespace cycfi::elements
          _scroll_into_view = false;
          show(ctx);
       }
+
       draw_selection(ctx);
       proxy_base::draw(ctx);
+
       auto c = find_subject<composite_base*>(this);
       if (!c)
          return;
@@ -262,6 +264,7 @@ namespace cycfi::elements
       auto const at = landing(pos, indices);
       std::vector<move_type> back, forth;
       std::size_t moved = 0;
+
       for (auto const& run : runs_of(indices))
       {
          auto const [first, n] = run;
@@ -272,6 +275,7 @@ namespace cycfi::elements
             forth.push_back({first + n, range(now, n)});
          moved += n;
       }
+
       back.insert(back.end(), forth.rbegin(), forth.rend());
       return back;
    }
@@ -381,6 +385,7 @@ namespace cycfi::elements
             }
             lines.push_back(r);
          }
+
          for (std::size_t i = 0; i != lines.size(); ++i)
          {
             if (i + 1 < lines.size())
@@ -394,6 +399,7 @@ namespace cycfi::elements
                      (above.bottom + lines[i].top) / 2;
             }
          }
+
          out.insert(out.end(), lines.begin(), lines.end());
       }
    }
@@ -406,6 +412,7 @@ namespace cycfi::elements
       auto indices = selection().indices;
       if (!c || indices.empty())
          return shapes;
+
       std::sort(indices.begin(), indices.end());
       auto const n = item_count(ctx);
 
@@ -430,6 +437,7 @@ namespace cycfi::elements
          if (!run.empty())
             add_regions(run, cctx.bounds, shapes.regions);
       });
+
       return shapes;
    }
 
@@ -438,10 +446,12 @@ namespace cycfi::elements
    {
       if (hilite == hilite_style::none)
          return;
+
       auto const shapes = selection_shapes(ctx);
       auto const color = get_theme().indicator_color;
       auto& cnv = ctx.canvas;
       cnv.begin_path();
+
       if (hilite == hilite_style::region)
       {
          // One path, so that where the regions meet shows no seam.
@@ -554,7 +564,8 @@ namespace cycfi::elements
    // gap is the one nearest the point brought into the composite: beside
    // an item, before or after it. Shift and action clicks are the
    // selection list's, as is a right click when there is no on_context.
-   bool drop_inserter_element::gap_click(context const& ctx, mouse_button btn)
+   bool drop_inserter_element::gap_click(
+      context const& ctx, mouse_button btn)
    {
       if (btn.modifiers & (mod_shift | mod_action))
          return false;
@@ -598,6 +609,7 @@ namespace cycfi::elements
          place(ctx, anchor);
          return;
       }
+
       int const lo = std::min(anchor, active);
       int const hi = std::max(anchor, active);
       int const first = active > anchor? anchor : anchor - 1;
@@ -640,6 +652,7 @@ namespace cycfi::elements
       }
       if (active < 0)
          return false;
+
       select_gaps(ctx, anchor, active);
       return true;
    }
@@ -1023,7 +1036,8 @@ namespace cycfi::elements
    // at the first selected item's place: one step. If on_paste refuses
    // it, the runs go back.
    bool drop_inserter_element::replace(
-      context const& ctx, drop_info const& info, selection_state const& before)
+      context const& ctx, drop_info const& info
+    , selection_state const& before)
    {
       auto const ix = sorted(before.indices);
       std::vector<payload> saved;
@@ -1187,7 +1201,8 @@ namespace cycfi::elements
 
    // A drag of the selection to the insertion position, recorded unless
    // it leaves the items where they are.
-   void drop_inserter_element::move_step(view& v, indices_type const& indices)
+   void drop_inserter_element::move_step(
+      view& v, indices_type const& indices)
    {
       if (_insertion_pos < 0)
          return;

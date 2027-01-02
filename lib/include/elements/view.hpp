@@ -164,7 +164,7 @@ namespace cycfi::elements
       layer_composite         _content;
       scaled_content          _main_element;
 
-      std::shared_ptr<void>   _scratch;   // a canvas to measure with (view.cpp)
+      std::shared_ptr<void>   _scratch;   // a canvas to measure (view.cpp)
 
       void                    set_limits();
       void                    update_drop_types();

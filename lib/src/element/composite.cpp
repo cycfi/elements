@@ -884,6 +884,7 @@ namespace cycfi::elements
             result.index = before? 0 : size();
          }
       }
+
       std::tie(result.from, result.to) = line(bounds, pos);
       return result;
    }
@@ -919,6 +920,7 @@ namespace cycfi::elements
             pos = horizontal? bounds.right : bounds.bottom;
          }
       }
+
       if (horizontal)
       {
          result.from = {pos, bounds.top};

@@ -230,7 +230,7 @@ namespace cycfi::elements
          sk_sp<const GrGLInterface> _xface;             // Skia GL interface
          sk_sp<GrDirectContext>     _ctx;               // Skia GL context
          sk_sp<SkSurface>           _surface;           // Skia surface
-         sk_sp<SkSurface>           _kept;              // the view's picture, between paints
+         sk_sp<SkSurface>           _kept;              // the view's picture
          int                        _surface_w = 0;
          int                        _surface_h = 0;
 #elif defined(ARTIST_DIRECT2D)
@@ -421,7 +421,8 @@ namespace cycfi::elements
          if (rgn && GetUpdateRgn(hwnd, rgn, false) == COMPLEXREGION)
          {
             DWORD const size = GetRegionData(rgn, 0, nullptr);
-            std::vector<DWORD> buf((size + sizeof(DWORD) - 1) / sizeof(DWORD));
+            std::vector<DWORD> buf(
+               (size + sizeof(DWORD) - 1) / sizeof(DWORD));
             auto* data = reinterpret_cast<RGNDATA*>(buf.data());
             if (size != 0
                && GetRegionData(rgn, size, data) == size
@@ -508,10 +509,12 @@ namespace cycfi::elements
                // only the dirty areas into it would leave the rest of every
                // other picture blank. They are drawn into a picture of the
                // view that is kept instead, and each paint shows all of it.
-               if (!info->_kept || info->_kept->width() != w || info->_kept->height() != h)
+               if (!info->_kept || info->_kept->width() != w
+                  || info->_kept->height() != h)
                {
                   info->_kept = info->_surface->makeSurface(w, h);
-                  dirty.assign(1, rect{0, 0, float(w / scale), float(h / scale)});
+                  dirty.assign(
+                     1, rect{0, 0, float(w / scale), float(h / scale)});
                }
                auto& drawn = info->_kept? info->_kept : info->_surface;
                SkCanvas* gpu_canvas = drawn->getCanvas();

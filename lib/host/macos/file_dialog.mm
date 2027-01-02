@@ -25,8 +25,11 @@ namespace cycfi::elements
          {
             for (auto const& ext : t.extensions)
             {
-               if (UTType* u = [UTType typeWithFilenameExtension : to_ns(ext)])
+               if (UTType* u =
+                  [UTType typeWithFilenameExtension : to_ns(ext)])
+               {
                   [allowed addObject : u];
+               }
             }
          }
          if (allowed.count != 0)
@@ -34,7 +37,8 @@ namespace cycfi::elements
          if (!start.empty())
          {
             panel.directoryURL =
-               [NSURL fileURLWithPath : to_ns(start.string()) isDirectory : YES];
+               [NSURL fileURLWithPath : to_ns(start.string())
+                  isDirectory : YES];
          }
       }
 
@@ -47,7 +51,8 @@ namespace cycfi::elements
    }
 
    std::optional<fs::path>
-   open_file_dialog(std::vector<file_type> const& types, fs::path const& start)
+   open_file_dialog(std::vector<file_type> const& types
+    , fs::path const& start)
    {
       @autoreleasepool
       {

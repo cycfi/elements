@@ -75,7 +75,8 @@ namespace cycfi::elements
          }
       }
 
-      void set_selection(storage const& c, std::size_t from_, std::size_t to_)
+      void set_selection(
+         storage const& c, std::size_t from_, std::size_t to_)
       {
          select_none(c);
          auto from = std::min(from_, to_);

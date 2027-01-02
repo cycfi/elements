@@ -297,7 +297,7 @@ namespace cycfi::elements
       tracking_status   _tracking;
       int               _traits;
       bool              _over_bar = false;   // the pointer is over a scroll bar
-      bool              _scroll_self = false;   // the wheel's gesture is ours
+      bool              _scroll_self = false;   // the wheel gesture is ours
       std::chrono::steady_clock::time_point
                         _scroll_time;           // its last event
    };

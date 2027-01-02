@@ -108,7 +108,8 @@ namespace
       CFURLRef resources_url = CFBundleCopyResourcesDirectoryURL(main_bundle);
       if (resources_url)
       {
-         CFURLGetFileSystemRepresentation(resources_url, TRUE, (UInt8*) resource_path, PATH_MAX);
+         CFURLGetFileSystemRepresentation(
+            resources_url, TRUE, (UInt8*) resource_path, PATH_MAX);
          CFRelease(resources_url);
       }
       CFRelease(main_bundle);
@@ -126,10 +127,11 @@ namespace
             return;
          cycfi::artist::add_search_path(resource_path);
 
-         // Load the user fonts from the Resource folder. Normally this is automatically
-         // done on application startup, but for plugins, we need to explicitly load
-         // the user fonts ourself. A plugin may have no Resources folder, and
-         // this runs as the host loads it, where nothing would catch a throw.
+         // Load the user fonts from the Resource folder. Normally this is
+         // automatically done on application startup, but for plugins, we
+         // need to explicitly load the user fonts ourself. A plugin may have
+         // no Resources folder, and this runs as the host loads it, where
+         // nothing would catch a throw.
          std::error_code ec;
          for (fs::directory_iterator it{resource_path, ec}, end;
             !ec && it != end; it.increment(ec))

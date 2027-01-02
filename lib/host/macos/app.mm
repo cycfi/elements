@@ -46,7 +46,8 @@ namespace
    void stop_run_loop()
    {
       [NSApp stop : nil];
-      NSEvent* wake = [NSEvent otherEventWithType : NSEventTypeApplicationDefined
+      NSEvent* wake = [NSEvent
+         otherEventWithType : NSEventTypeApplicationDefined
          location : NSZeroPoint
          modifierFlags : 0
          timestamp : 0
@@ -136,26 +137,41 @@ namespace
 
       switch (k.key)
       {
-         case key_code::escape:     return to_ns(unichar(0x1B));
-         case key_code::enter:      return to_ns(unichar('\r'));
-         case key_code::tab:        return to_ns(unichar('\t'));
-         case key_code::backspace:  return to_ns(unichar(NSBackspaceCharacter));
-         case key_code::_delete:    return to_ns(unichar(NSDeleteFunctionKey));
-         case key_code::right:      return to_ns(unichar(NSRightArrowFunctionKey));
-         case key_code::left:       return to_ns(unichar(NSLeftArrowFunctionKey));
-         case key_code::down:       return to_ns(unichar(NSDownArrowFunctionKey));
-         case key_code::up:         return to_ns(unichar(NSUpArrowFunctionKey));
-         case key_code::page_up:    return to_ns(unichar(NSPageUpFunctionKey));
-         case key_code::page_down:  return to_ns(unichar(NSPageDownFunctionKey));
-         case key_code::home:       return to_ns(unichar(NSHomeFunctionKey));
-         case key_code::end:        return to_ns(unichar(NSEndFunctionKey));
-         default:                   return @"";
+         case key_code::escape:
+            return to_ns(unichar(0x1B));
+         case key_code::enter:
+            return to_ns(unichar('\r'));
+         case key_code::tab:
+            return to_ns(unichar('\t'));
+         case key_code::backspace:
+            return to_ns(unichar(NSBackspaceCharacter));
+         case key_code::_delete:
+            return to_ns(unichar(NSDeleteFunctionKey));
+         case key_code::right:
+            return to_ns(unichar(NSRightArrowFunctionKey));
+         case key_code::left:
+            return to_ns(unichar(NSLeftArrowFunctionKey));
+         case key_code::down:
+            return to_ns(unichar(NSDownArrowFunctionKey));
+         case key_code::up:
+            return to_ns(unichar(NSUpArrowFunctionKey));
+         case key_code::page_up:
+            return to_ns(unichar(NSPageUpFunctionKey));
+         case key_code::page_down:
+            return to_ns(unichar(NSPageDownFunctionKey));
+         case key_code::home:
+            return to_ns(unichar(NSHomeFunctionKey));
+         case key_code::end:
+            return to_ns(unichar(NSEndFunctionKey));
+         default:
+            return @"";
       }
    }
 
    // An item the system answers, sent to the first responder.
    NSMenuItem* add(NSMenu* menu, NSString* title, SEL action
-    , NSString* key = @"", NSEventModifierFlags mask = NSEventModifierFlagCommand)
+    , NSString* key = @""
+    , NSEventModifierFlags mask = NSEventModifierFlagCommand)
    {
       NSMenuItem* i = [[NSMenuItem alloc] initWithTitle : title
          action : action keyEquivalent : key];

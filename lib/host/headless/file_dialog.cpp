@@ -29,7 +29,8 @@ namespace cycfi::elements
    }
 
    std::optional<fs::path>
-   open_file_dialog(std::vector<file_type> const& types, fs::path const& start)
+   open_file_dialog(std::vector<file_type> const& types
+    , fs::path const& start)
    {
       last = {false, {}, types, start};
       return std::exchange(answer, std::nullopt);

@@ -710,7 +710,8 @@ namespace
             makers.push_back(m);
             list.push_back(share(hold(m)));
          }
-         auto s = share(vscroller(htile(list, hsize(4, box(colors::black)))));
+         auto s = share(
+            vscroller(htile(list, hsize(4, box(colors::black)))));
          sc = s;
          title->menu(hsize(150, layer(vsize(150, hold(s)), panel{})));
          tv.view_.content(
@@ -728,7 +729,8 @@ namespace
    };
 }
 
-TEST_CASE("submenu: the wheel scrolls a menu while its submenu is open", "[submenu]")
+TEST_CASE("submenu: the wheel scrolls a menu while its submenu is open"
+   , "[submenu]")
 {
    long_menu_fixture f;
    auto& v = f.tv.view_;
@@ -748,7 +750,8 @@ TEST_CASE("submenu: the wheel scrolls a menu while its submenu is open", "[subme
    CHECK(f.layers() == base + 1);            // no longer beside its item
 }
 
-TEST_CASE("submenu: a click in a scrolled list of a menu leaves the list", "[submenu]")
+TEST_CASE("submenu: a click in a scrolled list of a menu leaves the list"
+   , "[submenu]")
 {
    // As Ascend's plugin menu: two items, a list that scrolls, another
    // item. The menu's focus starts on the first item, not in the list.
@@ -866,13 +869,18 @@ namespace
       {
          std::string s;
          auto add = [&](std::string n) { s += (s.empty()? "" : " ") + n; };
-         if (fx1->is_selected()) add("F1");
-         if (fx2->is_selected()) add("F2");
+         if (fx1->is_selected())
+            add("F1");
+         if (fx2->is_selected())
+            add("F2");
          for (std::size_t i = 0; i != makers.size(); ++i)
-            if (makers[i]->is_selected()) add("M" + std::to_string(i));
+            if (makers[i]->is_selected())
+               add("M" + std::to_string(i));
          for (std::size_t i = 0; !outer_only && i != firsts.size(); ++i)
-            if (firsts[i]->is_selected()) add("P" + std::to_string(i));
-         if (rescan->is_selected()) add("R");
+            if (firsts[i]->is_selected())
+               add("P" + std::to_string(i));
+         if (rescan->is_selected())
+            add("R");
          return s;
       }
 
@@ -888,7 +896,8 @@ namespace
    };
 }
 
-TEST_CASE("menu keys: down from FX 2 into the list, and up out of it", "[menu_keys]")
+TEST_CASE("menu keys: down from FX 2 into the list, and up out of it"
+   , "[menu_keys]")
 {
    nested_menu m;
    REQUIRE(m.open());
@@ -902,7 +911,8 @@ TEST_CASE("menu keys: down from FX 2 into the list, and up out of it", "[menu_ke
    CHECK(m.selected() == "F2");
 }
 
-TEST_CASE("menu keys: up from Rescan into the list's end, and down out of it", "[menu_keys]")
+TEST_CASE("menu keys: up from Rescan into the list's end, and down out of it"
+   , "[menu_keys]")
 {
    nested_menu m;
    REQUIRE(m.open());
@@ -927,7 +937,9 @@ static void enter_list(nested_menu& m, int i)
    REQUIRE(m.selected() == "M" + std::to_string(i));
 }
 
-TEST_CASE("menu keys: a row reached by key scrolls into view, no more than it needs", "[menu_keys]")
+TEST_CASE(
+   "menu keys: a row reached by key scrolls into view, no more than it needs"
+   , "[menu_keys]")
 {
    nested_menu m;
    REQUIRE(m.open());
@@ -946,7 +958,8 @@ TEST_CASE("menu keys: a row reached by key scrolls into view, no more than it ne
    CHECK(m.row(i + 1).bottom == Approx(lb.bottom).margin(0.5));   // no move
 }
 
-TEST_CASE("menu keys: right opens a maker's submenu, left comes back", "[menu_keys]")
+TEST_CASE("menu keys: right opens a maker's submenu, left comes back"
+   , "[menu_keys]")
 {
    nested_menu m;
    REQUIRE(m.open());
@@ -970,7 +983,8 @@ TEST_CASE("menu keys: right opens a maker's submenu, left comes back", "[menu_ke
    CHECK(m.sc->valign() == at);
 }
 
-TEST_CASE("menu keys: return on a maker opens it, on a plugin picks it", "[menu_keys]")
+TEST_CASE("menu keys: return on a maker opens it, on a plugin picks it"
+   , "[menu_keys]")
 {
    nested_menu m;
    REQUIRE(m.open());
@@ -997,7 +1011,9 @@ TEST_CASE("menu keys: after the wheel, from the selected row", "[menu_keys]")
    CHECK(m.row(1).top >= m.list_bounds().top - 0.5);   // back in view
 }
 
-TEST_CASE("menu keys: right and return on a maker the wheel moved out of view", "[menu_keys]")
+TEST_CASE(
+   "menu keys: right and return on a maker the wheel moved out of view"
+   , "[menu_keys]")
 {
    for (auto k : {key_code::right, key_code::enter})
    {
@@ -1014,7 +1030,8 @@ TEST_CASE("menu keys: right and return on a maker the wheel moved out of view", 
    }
 }
 
-TEST_CASE("menu keys: after the pointer chose another row, from that row", "[menu_keys]")
+TEST_CASE("menu keys: after the pointer chose another row, from that row"
+   , "[menu_keys]")
 {
    nested_menu m;
    REQUIRE(m.open());
@@ -1029,7 +1046,8 @@ TEST_CASE("menu keys: after the pointer chose another row, from that row", "[men
    CHECK(m.open());
 }
 
-TEST_CASE("menu keys: escape closes the menu, and only the menu", "[menu_keys]")
+TEST_CASE("menu keys: escape closes the menu, and only the menu"
+   , "[menu_keys]")
 {
    nested_menu m;
    REQUIRE(m.open());
@@ -1041,7 +1059,8 @@ TEST_CASE("menu keys: escape closes the menu, and only the menu", "[menu_keys]")
 
 // The same keys in a menu that is only the scrolled list (B13's), where
 // the focused row and the selected one share a composite.
-TEST_CASE("menu keys, one list: down scrolls a row into view, no more", "[menu_keys]")
+TEST_CASE("menu keys, one list: down scrolls a row into view, no more"
+   , "[menu_keys]")
 {
    long_menu_fixture f;
    auto& v = f.tv.view_;

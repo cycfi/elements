@@ -66,7 +66,8 @@ namespace cycfi::elements
    // The wheel over a menu is the menu's; over the menu it came from, that
    // menu's. A menu that scrolls closes its submenu, which no longer lines
    // up with the item that opened it.
-   bool basic_popup_menu_element::scroll(context const& ctx, point dir, point p)
+   bool basic_popup_menu_element::scroll(
+      context const& ctx, point dir, point p)
    {
       if (!bounds().includes(p))
       {
@@ -181,7 +182,8 @@ namespace cycfi::elements
       if (press && (k.key == key_code::up || k.key == key_code::down))
          return move_selection(ctx, *this, k.key == key_code::down);
 
-      bool const opens = k.key == key_code::enter || k.key == key_code::right;
+      bool const opens =
+         k.key == key_code::enter || k.key == key_code::right;
       bool const to_selected = press && (opens ||
          k.key == key_code::escape || k.key == key_code::left);
       if (to_selected)

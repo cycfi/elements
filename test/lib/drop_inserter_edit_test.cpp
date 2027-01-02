@@ -458,7 +458,8 @@ namespace
 ////////////////////////////////////////////////////////////////////////////////
 // The inverse of a move, for every move of up to seven items
 ////////////////////////////////////////////////////////////////////////////////
-TEST_CASE("drop inserter: the moves that undo a move", "[drop_inserter_undo]")
+TEST_CASE("drop inserter: the moves that undo a move"
+   , "[drop_inserter_undo]")
 {
    int cases = 0;
    bool all = true;
@@ -1114,7 +1115,8 @@ TEST_CASE("drop inserter undo: a cut, then a paste", "[drop_inserter_undo]")
    CHECK(!f.tv.view_.has_redo());
 }
 
-TEST_CASE("drop inserter undo: replay records nothing", "[drop_inserter_undo]")
+TEST_CASE("drop inserter undo: replay records nothing"
+   , "[drop_inserter_undo]")
 {
    // Each replay goes through the callbacks, not the gestures: a step
    // recorded then would clear the redo stack.

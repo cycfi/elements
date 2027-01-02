@@ -122,7 +122,8 @@ TEST_CASE("window page: the position is the top left, on the screen", "[window_p
    // Nor has GTK on Wayland (B25).
    auto display = gdk_display_get_default();
    if (display
-      && g_type_name_from_instance(display) == std::string{"GdkWaylandDisplay"})
+      && g_type_name_from_instance(display)
+         == std::string{"GdkWaylandDisplay"})
    {
       WARN("GTK on Wayland has no window positions: nothing was checked");
       return;
@@ -154,7 +155,8 @@ TEST_CASE("window page: a window is gone once destroyed", "[window_page]")
    CHECK(!IsWindow(hwnd));
 }
 
-TEST_CASE("window page: a titled window stays on its screen", "[window_page]")
+TEST_CASE("window page: a titled window stays on its screen"
+   , "[window_page]")
 {
    // As in an app, which makes the process aware of each monitor's
    // scale: a window moved to a monitor of another scale is scaled

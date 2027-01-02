@@ -71,7 +71,9 @@ namespace cycfi::elements
       void                    draw(context const& ctx) override;
       void                    layout(context const& ctx) override;
       rect                    bounds_of(context const& ctx, std::size_t index) const override;
-      insertion               insertion_at(context const& ctx, point p) const override;
+      insertion               insertion_at(
+                                 context const& ctx, point p
+                              ) const override;
       insertion               insertion_of(
                                  context const& ctx, std::size_t index
                               ) const override;

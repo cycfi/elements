@@ -237,7 +237,8 @@ namespace cycfi::elements
       return (i == _first.begin())? 0 : (i - _first.begin()) - 1;
    }
 
-   rect flow_element::item_bounds(context const& ctx, std::size_t index) const
+   rect flow_element::item_bounds(
+      context const& ctx, std::size_t index) const
    {
       auto n = size();
       if (n == 0 || _first.size() != n+1 || index >= _first.back())

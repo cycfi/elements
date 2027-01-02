@@ -1199,9 +1199,6 @@ namespace cycfi::elements
       gtk_im_context_set_cursor_location(_view->_im_context, &r);
    }
 
-   // Nothing to do here: this host finds its resources by path and needs
-   // no registration step. Declared for every platform so a plugin may
-   // call it at load time without knowing which one it is on.
    namespace detail
    {
       // The view made on a window, and a key it takes as if typed: the
@@ -1227,6 +1224,9 @@ namespace cycfi::elements
       }
    }
 
+   // Nothing to do here: this host finds its resources by path and needs
+   // no registration step. Declared for every platform so a plugin may
+   // call it at load time without knowing which one it is on.
    void init_resources()
    {
    }

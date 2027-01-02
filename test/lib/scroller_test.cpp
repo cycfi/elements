@@ -197,10 +197,12 @@ namespace
    }
 }
 
-TEST_CASE("scroller: the wheel over a knob scrolls, the knob is left", "[scroller]")
+TEST_CASE("scroller: the wheel over a knob scrolls, the knob is left"
+   , "[scroller]")
 {
    auto d = knob();
-   auto sc = share(vscroller(vtile(align_left(hold(d)), content{{100, 300}})));
+   auto sc = share(
+      vscroller(vtile(align_left(hold(d)), content{{100, 300}})));
    wheel_view wv{d, hold(sc)};
 
    wv.wheel({0, -10}, {25, 25}, true);
@@ -208,19 +210,21 @@ TEST_CASE("scroller: the wheel over a knob scrolls, the knob is left", "[scrolle
    CHECK(d->value() == 0.5);
 }
 
-TEST_CASE("scroller: at its limit, the knob waits for a new gesture", "[scroller]")
+TEST_CASE("scroller: at its limit, the knob waits for a new gesture"
+   , "[scroller]")
 {
    // The knob is at the bottom: scrolling down brings it under the
    // pointer as the scroller reaches its limit.
    auto d = knob();
-   auto sc = share(vscroller(vtile(content{{100, 150}}, align_left(hold(d)))));
+   auto sc = share(
+      vscroller(vtile(content{{100, 150}}, align_left(hold(d)))));
    wheel_view wv{d, hold(sc)};
 
    wv.wheel({0, -60}, {25, 75}, true);
    wv.wheel({0, -60}, {25, 75}, false);
    CHECK(sc->valign() == 1);
    CHECK(d->value() == 0.5);
-   wv.wheel({0, -60}, {25, 75}, false);       // the same gesture, at the limit
+   wv.wheel({0, -60}, {25, 75}, false);       // same gesture, at the limit
    CHECK(d->value() == 0.5);
 
    wv.wheel({0, -60}, {25, 75}, true);        // a new one
@@ -228,10 +232,12 @@ TEST_CASE("scroller: at its limit, the knob waits for a new gesture", "[scroller
    CHECK(d->value() != 0.5);
 }
 
-TEST_CASE("scroller: a knob where nothing can scroll takes the wheel", "[scroller]")
+TEST_CASE("scroller: a knob where nothing can scroll takes the wheel"
+   , "[scroller]")
 {
    auto d = knob();
-   auto sc = share(vscroller(vtile(align_left(hold(d)), content{{100, 40}})));
+   auto sc = share(
+      vscroller(vtile(align_left(hold(d)), content{{100, 40}})));
    wheel_view wv{d, hold(sc)};
 
    wv.wheel({0, -10}, {25, 25}, true);
@@ -239,7 +245,8 @@ TEST_CASE("scroller: a knob where nothing can scroll takes the wheel", "[scrolle
    CHECK(d->value() != 0.5);
 }
 
-TEST_CASE("scroller: nested scrollers take the wheel by its direction", "[scroller]")
+TEST_CASE("scroller: nested scrollers take the wheel by its direction"
+   , "[scroller]")
 {
    // A knob in a horizontal scroller, in a vertical one: 250 across in
    // 100, and 250 down in 100.
@@ -261,13 +268,15 @@ TEST_CASE("scroller: nested scrollers take the wheel by its direction", "[scroll
    CHECK(d->value() == 0.5);
 }
 
-TEST_CASE("scroller: a gesture stays with the scroller past its end", "[scroller]")
+TEST_CASE("scroller: a gesture stays with the scroller past its end"
+   , "[scroller]")
 {
    // The pointer starts over plain content, right of where the knob
    // comes up, and moves left; the knob comes under it as the gesture
    // goes on, past the scroller's end: the knob is left.
    auto d = knob();
-   auto sc = share(vscroller(vtile(content{{100, 100}}, align_left(hold(d)))));
+   auto sc = share(
+      vscroller(vtile(content{{100, 100}}, align_left(hold(d)))));
    wheel_view wv{d, hold(sc)};
 
    wv.wheel({0, -20}, {75, 75}, true);
@@ -277,13 +286,15 @@ TEST_CASE("scroller: a gesture stays with the scroller past its end", "[scroller
    CHECK(d->value() == 0.5);
 }
 
-TEST_CASE("scroller: a gesture that starts on a knob stays with the knob", "[scroller]")
+TEST_CASE("scroller: a gesture that starts on a knob stays with the knob"
+   , "[scroller]")
 {
    // The knob is in a horizontal scroller that can move across. A turn
    // down starts on the knob; the same gesture, turning across and off
    // the knob, still turns the knob and leaves the scroller.
    auto d = knob();
-   auto sc = share(hscroller(htile(align_top(hold(d)), content{{200, 100}})));
+   auto sc = share(
+      hscroller(htile(align_top(hold(d)), content{{200, 100}})));
    wheel_view wv{d, hold(sc)};
 
    wv.wheel({0, -10}, {25, 25}, true);
@@ -301,7 +312,8 @@ TEST_CASE("scroller: scrolling into view right after a gesture the knob took"
    // gesture. Within the 100 ms that ends it, a part at the bottom is
    // brought into view: the scroller moves, and the knob is left.
    auto d = knob();
-   auto sc = share(vscroller(vtile(align_left(hold(d)), content{{100, 300}})));
+   auto sc = share(
+      vscroller(vtile(align_left(hold(d)), content{{100, 300}})));
    wheel_view wv{d, hold(sc)};
 
    wv.wheel({0, 10}, {25, 25}, true);

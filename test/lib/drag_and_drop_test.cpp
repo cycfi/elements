@@ -219,7 +219,8 @@ namespace
 
    void record_moves(fixture& f, std::vector<char>& items, movement& m)
    {
-      f.di->on_move = [&](std::size_t pos, std::vector<std::size_t> const& ix)
+      f.di->on_move =
+         [&](std::size_t pos, std::vector<std::size_t> const& ix)
       {
          m.pos = pos;
          m.indices = ix;
@@ -540,7 +541,8 @@ TEST_CASE("drop inserter: moving several items", "[drag_and_drop]")
    }
 }
 
-TEST_CASE("drop inserter: escape ends a drag with no move", "[drag_and_drop]")
+TEST_CASE("drop inserter: escape ends a drag with no move"
+   , "[drag_and_drop]")
 {
    fixture f{4};
    std::vector<char> items = {'a', 'b', 'c', 'd'};
@@ -607,7 +609,8 @@ TEST_CASE("drop inserter: select and erase", "[drag_and_drop]")
 
    // Select all: the key reports every cell.
    selections.clear();
-   CHECK(f.tv.view_.key(key_info{key_code::a, key_action::press, mod_action}));
+   CHECK(f.tv.view_.key(
+      key_info{key_code::a, key_action::press, mod_action}));
    CHECK(selections.back() == sel{0, 1, 2, 3, 4});
    CHECK(latests.back() == 4);
 
@@ -620,7 +623,8 @@ TEST_CASE("drop inserter: select and erase", "[drag_and_drop]")
    CHECK(latests.back() == 2);
 
    // Backspace erases the selection, like delete, and clears it.
-   CHECK(f.tv.view_.key(key_info{key_code::backspace, key_action::press, 0}));
+   CHECK(f.tv.view_.key(
+      key_info{key_code::backspace, key_action::press, 0}));
    CHECK(erased.size() == 1);
    CHECK(erased.back() == sel{2});
    CHECK(items == std::vector<char>{'a', 'b', 'd', 'e'});
@@ -640,7 +644,8 @@ TEST_CASE("drop box: types and drop", "[drag_and_drop]")
    headless::open(tv.view_);
 #endif
    int dropped = 0;
-   auto db = share(drop_box(box(colors::black), {"text/uri-list", "text/x"}));
+   auto db = share(
+      drop_box(box(colors::black), {"text/uri-list", "text/x"}));
    db->on_drop = [&](drop_info const&) { ++dropped; return true; };
    tv.view_.content(hold(db));
    tv.view_.layout();

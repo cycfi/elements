@@ -310,6 +310,7 @@ namespace cycfi::elements
       if (pfd[1].revents & POLLIN)
          views_wake().clear();
    }
+
    Atom     get_wm_delete_atom() { return plat().wm_delete; }
    XIM      get_xim()            { return plat().xim; }
 

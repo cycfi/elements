@@ -80,7 +80,10 @@ namespace
 #else
       float const within = 0.0f;
 #endif
-      auto same = [=](float a, float b) { return std::abs(a - b) <= within; };
+      auto same = [=](float a, float b)
+      {
+         return std::abs(a - b) <= within;
+      };
       if (shown_.size() != bounds.size())
          return false;
       for (std::size_t i = 0; i != bounds.size(); ++i)
@@ -238,7 +241,8 @@ namespace
 
    NSEvent* mouse_moved(NSView* v, point p)
    {
-      NSPoint const at = [v convertPoint : NSMakePoint(p.x, p.y) toView : nil];
+      NSPoint const at =
+         [v convertPoint : NSMakePoint(p.x, p.y) toView : nil];
       return [NSEvent mouseEventWithType : NSEventTypeMouseMoved
          location : at modifierFlags : 0 timestamp : 0
          windowNumber : [[v window] windowNumber] context : nil

@@ -316,7 +316,7 @@ namespace cycfi::elements
                   shortcut_key() = default;
 
       key_code    key = key_code::unknown;
-      int         modifiers = 0; // same as modifiers in key_info (see base_view.hpp)
+      int         modifiers = 0; // same as modifiers in key_info
    };
 
    /**
@@ -334,7 +334,7 @@ namespace cycfi::elements
     * \param modifiers_
     *    Bitwise combination of modifier keys.
     */
-   inline shortcut_key:: shortcut_key(key_code key_, int modifiers_)
+   inline shortcut_key::shortcut_key(key_code key_, int modifiers_)
     : key(key_)
     , modifiers(modifiers_)
    {

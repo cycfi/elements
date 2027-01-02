@@ -253,7 +253,8 @@ namespace cycfi::elements
 
       // Scrolls the insertion point, or the selection, into view at the
       // next draw, when the layout is current, as the text box does.
-      void                    scroll_into_view() { _scroll_into_view = true; }
+      void                    scroll_into_view()
+                              { _scroll_into_view = true; }
 
       // The selection to the clipboard; cut erases it too, undoably.
       bool                    copy() const;
@@ -287,6 +288,7 @@ namespace cycfi::elements
       void                    place(int ix);
       void                    end_insertion();
       void                    show(context const& ctx);
+
       // The selection's shapes, in the items' composite's coordinates:
       // each selected item's bounds, and the rectangles over each run of
       // adjacent selected items.
@@ -336,24 +338,30 @@ namespace cycfi::elements
       void                    erase_step(view& v, indices_type const& indices);
 
       void                    add_move_undo(
-                                 view& v, std::size_t pos, indices_type indices
-                               , selection_state before, selection_state after
+                                 view& v, std::size_t pos
+                               , indices_type indices
+                               , selection_state before
+                               , selection_state after
                               );
       void                    add_erase_undo(
                                  view& v, indices_type indices
                                , std::vector<payload> saved
-                               , selection_state before, selection_state after
+                               , selection_state before
+                               , selection_state after
                               );
       void                    add_drop_undo(
                                  view& v, drop_info info, std::size_t ix
                                , std::size_t n
-                               , selection_state before, selection_state after
+                               , selection_state before
+                               , selection_state after
                               );
       void                    add_replace_undo(
                                  view& v, indices_type indices
                                , std::vector<payload> saved
-                               , drop_info info, std::size_t ix, std::size_t n
-                               , selection_state before, selection_state after
+                               , drop_info info
+                               , std::size_t ix, std::size_t n
+                               , selection_state before
+                               , selection_state after
                               );
 
       int                     _insertion_pos = -1;

@@ -84,7 +84,10 @@ namespace cycfi::elements
 
       // An element to refresh and how far outward, as in refresh
       using refresh_target = std::pair<element*, int>;
-      virtual void            refresh_each(context const& ctx, std::span<refresh_target const> targets);
+      virtual void            refresh_each(
+                                 context const& ctx
+                               , std::span<refresh_target const> targets
+                              );
 
       using context_function = std::function<void(context const& ctx)>;
       virtual void            in_context_do(context const& ctx, element& e, context_function f);

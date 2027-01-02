@@ -5,6 +5,7 @@
 =============================================================================*/
 #include <elements/element/style/slider.hpp>
 #include <elements/support/theme.hpp>
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 
@@ -178,17 +179,32 @@ namespace cycfi::elements
    {
       auto state = cnv.new_state();
       auto const& theme = get_theme();
-      float inset = size / 6;
       bool vertical = bounds.width() < bounds.height();
 
+      // 0 dB, the fader's reference, stands out: it alone spans the whole
+      // band, the other majors stop size/12 short of each end and the
+      // minors size/6, and it is twice a major's width and brighter.
+      enum tick_kind { minor, major, reference };
       auto tick =
-         [&](double position, bool major)
+         [&](double position, tick_kind kind)
          {
-            cnv.line_width(
-               major ? theme.major_ticks_width : theme.minor_ticks_width);
-            cnv.stroke_style(c.level(
-               major ? theme.major_ticks_level : theme.minor_ticks_level));
-            float in = major ? 0 : inset;
+            float width = theme.minor_ticks_width;
+            float level = theme.minor_ticks_level;
+            float in = size / 6;
+            if (kind == major)
+            {
+               width = theme.major_ticks_width;
+               level = theme.major_ticks_level;
+               in = size / 12;
+            }
+            else if (kind == reference)
+            {
+               width = 2 * theme.major_ticks_width;
+               level = std::min(1.0f, theme.major_ticks_level * 1.6f);
+               in = 0;
+            }
+            cnv.line_width(width);
+            cnv.stroke_style(c.level(level));
             if (vertical)
             {
                auto y = bounds.bottom - float(position) * bounds.height();
@@ -210,14 +226,14 @@ namespace cycfi::elements
       {
          if (*m < scale.min() || *m > scale.max())
             continue;
-         tick(scale.position(*m), true);
+         tick(scale.position(*m), *m == 0 ? reference : major);
          if (have_prev)
-            tick(scale.position((prev + *m) / 2), false);
+            tick(scale.position((prev + *m) / 2), minor);
          prev = *m;
          have_prev = true;
       }
       if (db_scale_reaches_silence(scale))
-         tick(0, true);
+         tick(0, major);
    }
 
    void draw_slider_labels_db(

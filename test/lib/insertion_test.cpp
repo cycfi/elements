@@ -229,89 +229,141 @@ namespace
    }
 }
 
-TEST_CASE("insertion: a drop inserter over a row", "[insertion]")
+namespace
 {
-   std::vector<char> items = {'a', 'b', 'c', 'd', 'e'};
-   auto cp = basic_hcell_composer(5, [](std::size_t) { return cell(); });
-   auto list = share(hlist(cp, false));
-   auto di = share(drop_inserter(
-      margin({10, 10, 15, 10}, hold(list)), {"text/uri-list"}));
-   di->on_move = [&](std::size_t pos, std::vector<std::size_t> const& ix)
+   // The smallest box around the pixels that differ.
+   struct pixel_box
    {
-      move_indices(items, pos, ix);
+      int      left = 1 << 20;
+      int      right = -1;
+      int      top = 1 << 20;
+      int      bottom = -1;
    };
 
-   test_view tv{extent{300, 100}};
-   headless::open(tv.view_);
-   tv.view_.content(align_left_top(hold(di)), box(bkd_color));
-   tv.view_.layout();
-   tv.draw();
-   auto s = find_subject<selection_list_element*>(di.get());
-   REQUIRE(s);
-   auto r = [&](std::size_t i) { return bounds_of(*list, tv, i); };
-   payload files{{"text/uri-list", std::string{"file:///tmp/a.jpg"}}};
+   using pixels = std::vector<std::uint8_t>;
 
-   // The drag enters on a cell, then the cursor goes to `p`.
-   auto hover = [&](point p)
+   pixel_box changed(pixels const& a, pixels const& b, int width)
    {
-      auto in = center_point(r(0));
-      headless::cursor_pos(tv.view_, in);
-      tv.view_.track_drop({files, in}, cursor_tracking::entering);
-      tv.draw();
-      headless::cursor_pos(tv.view_, p);
-      tv.draw();
-      return di->insertion_pos();
-   };
-   float const y = r(0).top + 5;
-   CHECK(hover({r(2).left + 2, y}) == 2);
-   CHECK(hover({r(2).right - 2, y}) == 3);
-   CHECK(hover({r(4).right - 2, y}) == 5);
-
-   // The line is vertical, at the cell's edge, down its height.
-   auto pixels = [&]
-   {
-      auto px = reinterpret_cast<std::uint8_t const*>(tv.img.pixels());
-      return std::vector<std::uint8_t>(
-         px, px + 4 * std::size_t(tv.img.bitmap_size().x)
-            * std::size_t(tv.img.bitmap_size().y));
-   };
-   tv.view_.track_drop({files, {0, 0}}, cursor_tracking::leaving);
-   tv.draw();
-   auto plain = pixels();
-   hover({r(2).left + 2, y});
-   auto now = pixels();
-   int minx = 1 << 20, maxx = -1, miny = 1 << 20, maxy = -1;
-   int w = int(tv.img.bitmap_size().x);
-   for (std::size_t i = 0; i != plain.size(); i += 4)
-   {
-      if (!std::equal(plain.begin()+i, plain.begin()+i+4, now.begin()+i))
+      pixel_box r;
+      for (std::size_t i = 0; i != a.size(); i += 4)
       {
-         int px = int(i / 4) % w, py = int(i / 4) / w;
-         minx = std::min(minx, px);
-         maxx = std::max(maxx, px);
-         miny = std::min(miny, py);
-         maxy = std::max(maxy, py);
+         if (!std::equal(a.begin()+i, a.begin()+i+4, b.begin()+i))
+         {
+            int x = int(i / 4) % width;
+            int y = int(i / 4) / width;
+            r.left = std::min(r.left, x);
+            r.right = std::max(r.right, x);
+            r.top = std::min(r.top, y);
+            r.bottom = std::max(r.bottom, y);
+         }
       }
+      return r;
    }
-   REQUIRE(maxx >= 0);
-   CHECK(minx >= int(r(2).left) - 2);
-   CHECK(maxx <= int(r(2).left) + 2);
-   CHECK(miny == int(r(2).top));
-   CHECK(maxy == int(r(2).bottom) - 1);
+
+   // A row of five cells in a drop inserter.
+   struct row_fixture
+   {
+      row_fixture()
+      {
+         auto cp = basic_hcell_composer(5
+          , [](std::size_t) { return cell(); });
+         list = share(hlist(cp, false));
+         di = share(drop_inserter(
+            margin({10, 10, 15, 10}, hold(list)), {"text/uri-list"}));
+         di->on_move = [this](std::size_t pos, auto const& ix)
+         {
+            move_indices(items, pos, ix);
+         };
+         headless::open(tv.view_);
+         tv.view_.content(align_left_top(hold(di)), box(bkd_color));
+         tv.view_.layout();
+         tv.draw();
+         y = r(0).top + 5;
+      }
+
+      rect r(std::size_t i) { return bounds_of(*list, tv, i); }
+
+      // The drag enters on a cell, then the cursor goes to `p`.
+      int hover(point p)
+      {
+         auto in = center_point(r(0));
+         headless::cursor_pos(tv.view_, in);
+         tv.view_.track_drop({files, in}, cursor_tracking::entering);
+         tv.draw();
+         headless::cursor_pos(tv.view_, p);
+         tv.draw();
+         return di->insertion_pos();
+      }
+
+      pixels drawn()
+      {
+         auto px = reinterpret_cast<std::uint8_t const*>(tv.img.pixels());
+         auto size = tv.img.bitmap_size();
+         return pixels(
+            px, px + 4 * std::size_t(size.x) * std::size_t(size.y));
+      }
+
+      test_view                     tv{extent{300, 100}};
+      std::vector<char>             items = {'a', 'b', 'c', 'd', 'e'};
+      std::shared_ptr<hlist>        list;
+      std::shared_ptr<drop_inserter_element> di;
+      float                         y = 0;
+      payload files{{"text/uri-list", std::string{"file:///tmp/a.jpg"}}};
+   };
+}
+
+TEST_CASE("insertion: a drag over a row, in a drop inserter", "[insertion]")
+{
+   row_fixture f;
+   CHECK(f.hover({f.r(2).left + 2, f.y}) == 2);
+   CHECK(f.hover({f.r(2).right - 2, f.y}) == 3);
+   CHECK(f.hover({f.r(4).right - 2, f.y}) == 5);
+}
+
+TEST_CASE("insertion: the line a drop inserter draws in a row"
+ , "[insertion]")
+{
+   // Gone once the drag leaves.
+   row_fixture f;
+   auto const before = f.drawn();
+   f.hover({f.r(4).right - 2, f.y});
+   f.tv.view_.track_drop({f.files, {0, 0}}, cursor_tracking::leaving);
+   f.tv.draw();
+   auto const plain = f.drawn();
+   CHECK(plain == before);
+
+   // Vertical, at the cell's edge, down its height.
+   f.hover({f.r(2).left + 2, f.y});
+   auto const line =
+      changed(plain, f.drawn(), int(f.tv.img.bitmap_size().x));
+   REQUIRE(line.right >= 0);
+   CHECK(line.left >= int(f.r(2).left) - 2);
+   CHECK(line.right <= int(f.r(2).left) + 2);
+   CHECK(line.top == int(f.r(2).top));
+   CHECK(line.bottom == int(f.r(2).bottom) - 1);
+}
+
+TEST_CASE("insertion: a cell of a row dragged in a drop inserter"
+ , "[insertion]")
+{
+   row_fixture f;
+   auto& v = f.tv.view_;
+   auto s = find_subject<selection_list_element*>(f.di.get());
+   REQUIRE(s);
 
    // Dragging b (cell 1) to the right of d (cell 3): a c d b e.
    s->set_selection({1});
    s->update_selection(1, 1);
-   tv.view_.click(left(center_point(r(1)), true));
-   wait(tv.view_, 300ms);
-   auto to = point{r(3).right - 2, y};
-   headless::cursor_pos(tv.view_, to);
-   tv.view_.drag(left(to, true));
-   wait(tv.view_);
-   tv.draw();
-   tv.view_.click(left(to, false));
-   wait(tv.view_);
-   CHECK(items == std::vector<char>{'a', 'c', 'd', 'b', 'e'});
+   v.click(left(center_point(f.r(1)), true));
+   wait(v, 300ms);
+   auto to = point{f.r(3).right - 2, f.y};
+   headless::cursor_pos(v, to);
+   v.drag(left(to, true));
+   wait(v);
+   f.tv.draw();
+   v.click(left(to, false));
+   wait(v);
+   CHECK(f.items == std::vector<char>{'a', 'c', 'd', 'b', 'e'});
    CHECK(s->get_selection() == std::vector<std::size_t>{3});
 }
 #endif

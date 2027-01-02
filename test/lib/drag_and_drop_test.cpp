@@ -566,72 +566,98 @@ TEST_CASE("drop inserter: escape ends a drag with no move"
    CHECK(f.di->insertion_pos() == -1);
 }
 
-TEST_CASE("drop inserter: select and erase", "[drag_and_drop]")
+namespace
 {
-   fixture f{5};
-   std::vector<char> items = {'a', 'b', 'c', 'd', 'e'};
-   std::vector<std::vector<std::size_t>> selections;
-   std::vector<std::size_t> latests;
-   std::vector<std::vector<std::size_t>> erased;
-   f.di->on_select = [&](sel const& ix, std::size_t latest)
+   // Five cells, and what the inserter reports as they are selected and
+   // erased.
+   struct edit_record : fixture
    {
-      selections.push_back(ix);
-      latests.push_back(latest);
+      edit_record()
+       : fixture{5}
+      {
+         di->on_select = [this](sel const& ix, std::size_t latest)
+         {
+            selections.push_back(ix);
+            latests.push_back(latest);
+         };
+         di->on_erase = [this](sel const& ix)
+         {
+            erased.push_back(ix);
+            erase_indices(items, ix);
+         };
+      }
+
+      void click_cell(std::size_t i, int mods = 0)
+      {
+         auto b = left(center_point(row(i)), true);
+         b.modifiers = mods;
+         tv.view_.click(b);
+         b.down = false;
+         tv.view_.click(b);
+         wait(tv.view_);
+      }
+
+      bool key(key_code k, int mods = 0)
+      {
+         return tv.view_.key(key_info{k, key_action::press, mods});
+      }
+
+      items_t                    items = {'a', 'b', 'c', 'd', 'e'};
+      std::vector<sel>           selections;
+      std::vector<std::size_t>   latests;
+      std::vector<sel>           erased;
    };
-   f.di->on_erase = [&](sel const& ix)
-   {
-      erased.push_back(ix);
-      erase_indices(items, ix);
-   };
+}
 
-   auto click_cell = [&](std::size_t i, int mods)
-   {
-      auto at = center_point(f.row(i));
-      auto b = left(at, true);
-      b.modifiers = mods;
-      f.tv.view_.click(b);
-      b.down = false;
-      f.tv.view_.click(b);
-      wait(f.tv.view_);
-   };
+TEST_CASE("drop inserter: a click selects, a shift-click extends"
+ , "[drag_and_drop]")
+{
+   edit_record f;
+   f.click_cell(1);
+   REQUIRE(!f.selections.empty());
+   CHECK(f.selections.back() == sel{1});
+   CHECK(f.latests.back() == 1);
 
-   // A click selects the cell and reports it.
-   click_cell(1, 0);
-   REQUIRE(!selections.empty());
-   CHECK(selections.back() == sel{1});
-   CHECK(latests.back() == 1);
+   f.click_cell(3, mod_shift);
+   CHECK(f.selections.back() == sel{1, 2, 3});
+   CHECK(f.latests.back() == 3);
+}
 
-   // Shift-click extends the selection to the clicked cell.
-   click_cell(3, mod_shift);
-   CHECK(selections.back() == sel{1, 2, 3});
-   CHECK(latests.back() == 3);
-
-   // Select all: the key reports every cell.
-   selections.clear();
-   CHECK(f.tv.view_.key(
-      key_info{key_code::a, key_action::press, mod_action}));
-   CHECK(selections.back() == sel{0, 1, 2, 3, 4});
-   CHECK(latests.back() == 4);
+TEST_CASE("drop inserter: select all and the down arrow are reported"
+ , "[drag_and_drop]")
+{
+   edit_record f;
+   f.click_cell(1);
+   f.selections.clear();
+   CHECK(f.key(key_code::a, mod_action));
+   REQUIRE(!f.selections.empty());
+   CHECK(f.selections.back() == sel{0, 1, 2, 3, 4});
+   CHECK(f.latests.back() == 4);
 
    // Down arrow moves a single selection on.
    f.s->select_none();
-   click_cell(1, 0);
-   CHECK(selections.back() == sel{1});
-   CHECK(f.tv.view_.key(key_info{key_code::down, key_action::press, 0}));
-   CHECK(selections.back() == sel{2});
-   CHECK(latests.back() == 2);
+   f.click_cell(1);
+   CHECK(f.selections.back() == sel{1});
+   CHECK(f.key(key_code::down));
+   CHECK(f.selections.back() == sel{2});
+   CHECK(f.latests.back() == 2);
+}
 
-   // Backspace erases the selection, like delete, and clears it.
-   CHECK(f.tv.view_.key(
-      key_info{key_code::backspace, key_action::press, 0}));
-   CHECK(erased.size() == 1);
-   CHECK(erased.back() == sel{2});
-   CHECK(items == std::vector<char>{'a', 'b', 'd', 'e'});
+TEST_CASE("drop inserter: backspace erases the selection"
+ , "[drag_and_drop]")
+{
+   // Like delete, and it clears the selection.
+   edit_record f;
+   f.click_cell(2);
+   CHECK(f.key(key_code::backspace));
+   REQUIRE(f.erased.size() == 1);
+   CHECK(f.erased.back() == sel{2});
+   CHECK(f.items == items_t{'a', 'b', 'd', 'e'});
    CHECK(f.s->get_selection().empty());
 
    // With nothing selected, delete does nothing.
-   CHECK(!f.tv.view_.key(key_info{key_code::_delete, key_action::press, 0}));
-   CHECK(erased.size() == 1);
+   CHECK(!f.key(key_code::_delete));
+   CHECK(f.erased.size() == 1);
 }
 
 #endif // headless

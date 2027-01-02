@@ -428,33 +428,49 @@ TEST_CASE("flow drop inserter: the insertion position and line"
 #endif
 }
 
-TEST_CASE("flow drop inserter: click and shift-click select items"
- , "[flow_drag_and_drop]")
+namespace
 {
-   fixture f{7};
-   std::vector<sel> selections;
-   std::vector<std::size_t> latests;
-   f.di->on_select = [&](sel const& ix, std::size_t latest)
+   // Seven cells, and the selections the inserter reports.
+   struct select_record : fixture
    {
-      selections.push_back(ix);
-      latests.push_back(latest);
-   };
+      select_record()
+       : fixture{7}
+      {
+         di->on_select = [this](sel const& ix, std::size_t latest)
+         {
+            selections.push_back(ix);
+            latests.push_back(latest);
+         };
+      }
 
+      bool key(key_code k, int mods = 0)
+      {
+         return tv.view_.key(key_info{k, key_action::press, mods});
+      }
+
+      std::vector<sel>           selections;
+      std::vector<std::size_t>   latests;
+   };
+}
+
+TEST_CASE("flow drop inserter: clicks select items", "[flow_drag_and_drop]")
+{
    // A click selects the item, by its index in the container.
+   select_record f;
    f.click(4);
    CHECK(f.selected_cells() == sel{4});
    CHECK(f.s->get_selection() == sel{4});
    CHECK(f.s->get_select_start() == 4);
    CHECK(f.s->get_select_end() == 4);
-   REQUIRE(!selections.empty());
-   CHECK(selections.back() == sel{4});
-   CHECK(latests.back() == 4);
+   REQUIRE(!f.selections.empty());
+   CHECK(f.selections.back() == sel{4});
+   CHECK(f.latests.back() == 4);
 
    // Shift-click extends it, across rows, back to the first row.
    f.click(1, mod_shift);
    CHECK(f.selected_cells() == sel{1, 2, 3, 4});
-   CHECK(selections.back() == sel{1, 2, 3, 4});
-   CHECK(latests.back() == 1);
+   CHECK(f.selections.back() == sel{1, 2, 3, 4});
+   CHECK(f.latests.back() == 1);
 
    // And forward, to the last row. A click on a selected item keeps
    // the selection, as in a list, so clear it first.
@@ -466,21 +482,26 @@ TEST_CASE("flow drop inserter: click and shift-click select items"
    // Action-click toggles one item.
    f.click(4, mod_action);
    CHECK(f.selected_cells() == sel{2, 3, 5, 6});
+}
 
+TEST_CASE("flow drop inserter: keys select items", "[flow_drag_and_drop]")
+{
    // Select all: every item, the latest is the last item.
-   CHECK(f.tv.view_.key(
-      key_info{key_code::a, key_action::press, mod_action}));
-   CHECK(selections.back() == sel{0, 1, 2, 3, 4, 5, 6});
-   CHECK(latests.back() == 6);
+   select_record f;
+   f.click(2);
+   CHECK(f.key(key_code::a, mod_action));
+   REQUIRE(!f.selections.empty());
+   CHECK(f.selections.back() == sel{0, 1, 2, 3, 4, 5, 6});
+   CHECK(f.latests.back() == 6);
 
    // The arrows move to the next and previous item, across rows.
    f.s->select_none();
    f.click(5);
-   CHECK(f.tv.view_.key(key_info{key_code::down, key_action::press, 0}));
+   CHECK(f.key(key_code::down));
    CHECK(f.selected_cells() == sel{6});
-   CHECK(latests.back() == 6);
-   CHECK(f.tv.view_.key(key_info{key_code::up, key_action::press, 0}));
-   CHECK(f.tv.view_.key(key_info{key_code::up, key_action::press, 0}));
+   CHECK(f.latests.back() == 6);
+   CHECK(f.key(key_code::up));
+   CHECK(f.key(key_code::up));
    CHECK(f.selected_cells() == sel{4});
 
    // set_selection takes item indices too.

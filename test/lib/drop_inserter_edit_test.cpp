@@ -654,7 +654,8 @@ TEST_CASE("drop inserter: cut", "[drop_inserter_edit]")
    CHECK(f.data.names == "adf");
 }
 
-TEST_CASE("drop inserter: paste", "[drop_inserter_edit]")
+TEST_CASE("drop inserter: a paste with nothing selected goes at the end"
+ , "[drop_inserter_edit]")
 {
    list_fixture f{"abcde"};
    f.saves();
@@ -674,37 +675,60 @@ TEST_CASE("drop inserter: paste", "[drop_inserter_edit]")
    CHECK(f.in_step());
    CHECK(f.selection().empty());
    CHECK(f.caret() == 7);
+}
 
-   // At the insertion point, which goes after what was pasted: a second
-   // paste adds to the first, as in a text editor.
+TEST_CASE("drop inserter: pastes at the insertion point"
+ , "[drop_inserter_edit]")
+{
+   list_fixture f{"abcde"};
+   f.saves();
+   set_clipboard({{"text/plain", std::string{"x\ny"}}});
+
+   // It goes after what was pasted: a second paste adds to the first,
+   // as in a text editor.
    f.click_at(f.gap(1));
    REQUIRE(f.caret() == 1);
    CHECK(f.key(key_code::v, mod_action));
-   CHECK(f.data.names == "axybcdexy");
+   CHECK(f.data.names == "axybcde");
    CHECK(f.caret() == 3);
    CHECK(f.key(key_code::v, mod_action));
-   CHECK(f.data.names == "axyxybcdexy");
+   CHECK(f.data.names == "axyxybcde");
+   CHECK(f.data.dropped == sel{1, 3});
    CHECK(f.caret() == 5);
    CHECK(f.in_step());
+}
 
-   // The selection replaced: erased, then the paste at the first
-   // selected item's place.
-   f.select(5, 6);
+TEST_CASE("drop inserter: a paste replaces the selection"
+ , "[drop_inserter_edit]")
+{
+   list_fixture f{"abcde"};
+   f.saves();
+   set_clipboard({{"text/plain", std::string{"x\ny"}}});
+
+   // Erased, then the paste at the first selected item's place.
+   f.select(2, 3);
    REQUIRE(f.caret() == -1);
    CHECK(f.key(key_code::v, mod_action));
-   CHECK(f.data.erased.back() == sel{5, 6});
-   CHECK(f.data.dropped == sel{5, 1, 3, 5});
-   CHECK(f.data.names == "axyxyxydexy");
+   CHECK(f.data.erased.back() == sel{2, 3});
+   CHECK(f.data.dropped == sel{2});
+   CHECK(f.data.names == "abxye");
    CHECK(f.in_step());
    CHECK(f.selection().empty());
-   CHECK(f.caret() == 7);
+   CHECK(f.caret() == 4);
+}
 
-   // The clipboard holds none of the inserter's types: nothing.
+TEST_CASE("drop inserter: a paste of a type it does not take does nothing"
+ , "[drop_inserter_edit]")
+{
+   list_fixture f{"abcde"};
+   f.saves();
    set_clipboard({{"text/html", std::string{"<b>z</b>"}}});
+   f.click_at(f.gap(2));
+   REQUIRE(f.caret() == 2);
    CHECK(!f.key(key_code::v, mod_action));
-   CHECK(f.data.dropped.size() == 4);
-   CHECK(f.data.names == "axyxyxydexy");
-   CHECK(f.caret() == 7);
+   CHECK(f.data.dropped.empty());
+   CHECK(f.data.names == "abcde");
+   CHECK(f.caret() == 2);
 }
 
 TEST_CASE("drop inserter: paste over a scattered selection"
@@ -782,13 +806,7 @@ TEST_CASE("drop inserter: paste refused over a selection"
    CHECK(!f.tv.view_.has_undo());
 }
 
-TEST_CASE("drop inserter: on_paste, and on_drop when it is unset"
- , "[drop_inserter_edit]")
-{
-   list_fixture f{"abcde"};
-   f.saves();
-
-   // on_drop is deprecated: this test alone still sets it.
+// on_drop is deprecated: this fixture alone still sets it.
 #if defined(_MSC_VER)
 # pragma warning(push)
 # pragma warning(disable: 4996)
@@ -796,23 +814,45 @@ TEST_CASE("drop inserter: on_paste, and on_drop when it is unset"
 # pragma GCC diagnostic push
 # pragma GCC diagnostic ignored "-Wdeprecated-declarations"
 #endif
-
-   auto inserts = f.di->on_paste;
-   int pasted = 0, dropped = 0;
-   f.di->on_paste = [&](drop_info const& info, std::size_t ix)
+namespace
+{
+   // A list with both on_paste and on_drop, counting their calls.
+   struct drop_fixture : list_fixture
    {
-      ++pasted;
-      return inserts(info, ix);
-   };
-   f.di->on_drop = [&](drop_info const& info, std::size_t ix)
-   {
-      ++dropped;
-      return inserts(info, ix);
-   };
+      drop_fixture()
+       : list_fixture{"abcde"}
+      {
+         saves();
+         auto inserts = di->on_paste;
+         di->on_paste = [=, this](drop_info const& info, std::size_t ix)
+         {
+            ++pasted;
+            return inserts(info, ix);
+         };
+         di->on_drop = [=, this](drop_info const& info, std::size_t ix)
+         {
+            ++dropped;
+            return inserts(info, ix);
+         };
+         set_clipboard({{"text/plain", std::string{"x"}}});
+      }
 
-   // Set, on_paste is called and on_drop is not. It gives the inserter
-   // an insertion point: the paste replaces the selection.
-   set_clipboard({{"text/plain", std::string{"x"}}});
+      int      pasted = 0;
+      int      dropped = 0;
+   };
+}
+#if defined(_MSC_VER)
+# pragma warning(pop)
+#else
+# pragma GCC diagnostic pop
+#endif
+
+TEST_CASE("drop inserter: on_paste is called, and on_drop is not"
+ , "[drop_inserter_edit]")
+{
+   // on_paste gives the inserter an insertion point: the paste replaces
+   // the selection.
+   drop_fixture f;
    f.select(0, 0);
    CHECK(f.key(key_code::v, mod_action));
    CHECK(f.data.names == "xbcde");
@@ -822,29 +862,30 @@ TEST_CASE("drop inserter: on_paste, and on_drop when it is unset"
    CHECK(f.data.names == "xbe");
    CHECK(f.key(key_code::z, mod_action));
    CHECK(f.data.names == "xbcde");
-   CHECK(pasted == 2);
-   CHECK(dropped == 0);
+   CHECK(f.pasted == 2);
+   CHECK(f.dropped == 0);
+}
 
-   // Unset, on_drop takes its place, for a paste and an undo alike. With
-   // no insertion point, a paste goes after the selection, and is the
-   // selection.
+TEST_CASE("drop inserter: on_drop is called when on_paste is unset"
+ , "[drop_inserter_edit]")
+{
+   // For a paste and an undo alike. With no insertion point, a paste
+   // goes after the selection, and is the selection.
+   drop_fixture f;
    f.di->on_paste = {};
    f.select(0, 0);
    CHECK(f.key(key_code::v, mod_action));
-   CHECK(f.data.names == "xxbcde");
+   CHECK(f.data.names == "axbcde");
    CHECK(f.selected({1}, 1, 1));
    CHECK(f.caret() == -1);
+
    f.select(3, 3);
    CHECK(f.key(key_code::_delete));
+   CHECK(f.data.names == "axbde");
    CHECK(f.key(key_code::z, mod_action));
-   CHECK(f.data.names == "xxbcde");
-   CHECK(dropped == 2);
-   CHECK(pasted == 2);
-#if defined(_MSC_VER)
-# pragma warning(pop)
-#else
-# pragma GCC diagnostic pop
-#endif
+   CHECK(f.data.names == "axbcde");
+   CHECK(f.dropped == 2);
+   CHECK(f.pasted == 0);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1211,7 +1252,7 @@ TEST_CASE("drop inserter undo: no on_copy", "[drop_inserter_undo]")
 ////////////////////////////////////////////////////////////////////////////////
 // The insertion point
 ////////////////////////////////////////////////////////////////////////////////
-TEST_CASE("insertion point: a click on a gap, an item, or neither"
+TEST_CASE("insertion point: a click on a gap or an item"
  , "[insertion_point]")
 {
    list_fixture f{"abcde"};
@@ -1242,9 +1283,15 @@ TEST_CASE("insertion point: a click on a gap, an item, or neither"
    // After the last item, on its bottom edge.
    f.click_at(f.gap(5));
    CHECK(f.caret() == 5);
+}
 
-   // Off the items: in the inserter's margin below them, the end; beside
-   // an item, before or after it.
+TEST_CASE("insertion point: a click off the items", "[insertion_point]")
+{
+   list_fixture f{"abcde"};
+   record(*f.di, f.data);
+
+   // In the inserter's margin below them, the end; beside an item,
+   // before or after it.
    f.click(0);
    f.click_at({30, f.row(4).bottom + 8});
    CHECK(f.caret() == 5);
@@ -1254,8 +1301,17 @@ TEST_CASE("insertion point: a click on a gap, an item, or neither"
    CHECK(f.caret() == 2);
    f.click_at({3, f.row(0).top - 5});
    CHECK(f.caret() == 0);
+}
 
-   // Shift and action clicks are the selection list's, gap or not.
+TEST_CASE("insertion point: shift and action clicks on a gap select"
+ , "[insertion_point]")
+{
+   // They are the selection list's, gap or not.
+   list_fixture f{"abcde"};
+   record(*f.di, f.data);
+   f.click_at(f.gap(0));
+   REQUIRE(f.caret() == 0);
+
    f.click_at(f.gap(3), mod_action);
    CHECK(f.selection() == sel{3});
    CHECK(f.caret() == -1);
@@ -1423,14 +1479,15 @@ TEST_CASE("insertion point: with no callbacks, none", "[insertion_point]")
    CHECK(f.caret() == 1);
 }
 
-TEST_CASE("insertion point: the arrows", "[insertion_point]")
+TEST_CASE("insertion point: the arrows place it at an end"
+ , "[insertion_point]")
 {
    list_fixture f{"abcde"};
    record(*f.di, f.data);
 
-   // With neither, up places it at the end, down at the start. (A click
-   // on an item, and an action click on it again, give the inserter the
-   // focus with neither.)
+   // With neither it nor a selection, up places it at the end, down at
+   // the start. (A click on an item, and an action click on it again,
+   // give the inserter the focus with neither.)
    auto neither = [&]
    {
       f.click(2);
@@ -1444,8 +1501,17 @@ TEST_CASE("insertion point: the arrows", "[insertion_point]")
    neither();
    CHECK(f.key(key_code::down));
    CHECK(f.caret() == 0);
+}
 
-   // A gap at a time, up and down or left and right, within the ends.
+TEST_CASE("insertion point: the arrows move it a gap at a time"
+ , "[insertion_point]")
+{
+   list_fixture f{"abcde"};
+   record(*f.di, f.data);
+   f.click_at(f.gap(0));
+   REQUIRE(f.caret() == 0);
+
+   // Up and down or left and right, within the ends.
    CHECK(f.key(key_code::up));
    CHECK(f.caret() == 0);
    CHECK(f.key(key_code::down));
@@ -1460,9 +1526,15 @@ TEST_CASE("insertion point: the arrows", "[insertion_point]")
       CHECK(f.caret() == std::min(i + 2, 5));
    }
    CHECK(f.selection().empty());
+}
 
-   // A selection collapses to the gap before its first item, or after
-   // its last.
+TEST_CASE("insertion point: the arrows collapse a selection to it"
+ , "[insertion_point]")
+{
+   list_fixture f{"abcde"};
+   record(*f.di, f.data);
+
+   // To the gap before its first item, or after its last.
    f.select(1, 2);
    CHECK(f.key(key_code::up));
    CHECK(f.caret() == 1);
@@ -2150,8 +2222,7 @@ TEST_CASE("flow drop inserter undo: a drop", "[drop_inserter_undo]")
    CHECK(f.items.size() == 6);
 }
 
-TEST_CASE("flow insertion point: clicks, arrows and paste"
- , "[insertion_point]")
+TEST_CASE("flow insertion point: clicks", "[insertion_point]")
 {
    // Rows of three: a b c / d e f / g.
    flow_fixture f{"abcdefg"};
@@ -2166,15 +2237,19 @@ TEST_CASE("flow insertion point: clicks, arrows and paste"
    CHECK(f.caret() == -1);
 
    // Past the end of a row: the gap before the next row's first item.
-   auto end_of_row = point{f.cell(2).right + 5, f.cell(2).top + 5};
-   f.click_at(end_of_row);
+   f.click_at({f.cell(2).right + 5, f.cell(2).top + 5});
    CHECK(f.caret() == 3);
 
    // Below the last row, beside its item: the end.
    f.click_at({f.cell(6).right + 30, f.cell(6).bottom + 5});
    CHECK(f.caret() == 7);
+}
 
-   // Left and right move it through the rows, one flat index at a time.
+TEST_CASE("flow insertion point: the arrows move it through the rows"
+ , "[insertion_point]")
+{
+   // One flat index at a time.
+   flow_fixture f{"abcdefg"};
    f.click_at(f.left_of(2));
    CHECK(f.caret() == 2);
    CHECK(f.key(key_code::right));
@@ -2188,10 +2263,19 @@ TEST_CASE("flow insertion point: clicks, arrows and paste"
    CHECK(f.selection() == sel{2, 3});
    CHECK(f.key(key_code::right));
    CHECK(f.caret() == 4);
+}
+
+TEST_CASE("flow insertion point: the cursor over a gap"
+ , "[insertion_point]")
+{
+   flow_fixture f{"abcdefg"};
+   f.click_at(f.left_of(2));
+   CHECK(f.key(key_code::right));
 
    // The gap under the cursor, as a click finds it, once the second
    // with no hover after the keys has passed.
    std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+
    // The cursor over a gap is the crosshair; over an item, the arrow.
    f.tv.view_.cursor(f.right_of(1), cursor_tracking::hovering);
    CHECK(headless::cursor() == cursor_type::cross_hair);
@@ -2200,8 +2284,15 @@ TEST_CASE("flow insertion point: clicks, arrows and paste"
    CHECK(headless::cursor() == cursor_type::cross_hair);
    f.tv.view_.cursor(center_point(f.cell(4)), cursor_tracking::hovering);
    CHECK(headless::cursor() == cursor_type::arrow);
+}
 
-   // A paste at it, across the rows, and undone.
+TEST_CASE("flow insertion point: a paste at it, and undone"
+ , "[insertion_point]")
+{
+   // Across the rows.
+   flow_fixture f{"abcdefg"};
+   f.click_at(f.left_of(4));
+   REQUIRE(f.caret() == 4);
    set_clipboard({{"text/plain", std::string{"x\ny"}}});
    CHECK(f.key(key_code::v, mod_action));
    CHECK(f.names == "abcdxyefg");

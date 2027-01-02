@@ -215,33 +215,25 @@ namespace
       std::nth_element(x.begin(), mid, x.end());
       return *mid;
    }
-}
 
-TEST_CASE("view timer: a task repeated every 10 ms keeps its period"
-   , "[view_timer][timing]")
-{
-   // Each run is due a whole number of periods from the first, the next
-   // one still ahead, so a late run makes no other late. Checked: no run
-   // is early, the median run is less than median_bound late, and the
-   // median of the last quarter of the runs is less than drift_bound
-   // later than that of the first (no drift). Load makes some runs late,
-   // not most: under heavy load (24 spin loops on 8 CPU threads) the
-   // median of good runs reached 2.2 ms, while broken ones, polled only
-   // by a host's 60 or 64 Hz safety net, start at 10 ms. The 95% and the
-   // worst are reported, not checked.
-   constexpr auto period = 10ms;
-   constexpr double median_bound = 5.0;   // ms
-   constexpr double drift_bound = 1.0;    // ms
-   constexpr std::size_t count = 200;
+   // A task run `count` times, each run due a whole number of periods
+   // from the first, the next one still ahead: a late run makes no other
+   // late. Keeps when each was due, and when it ran.
+   struct repeated_task
+   {
+      // From the loop, once it runs: an app takes a while to start.
+      void start()
+      {
+         l.v.post(
+            [this]
+            {
+               deadline = clock::now() + period;
+               l.v.post(period, [this] { run(); });
+            }
+         );
+      }
 
-   test_loop l;
-   std::vector<clock::time_point> ran, due;
-   ran.reserve(count);
-   due.reserve(count);
-
-   clock::time_point deadline;
-   std::function<void()> task =
-      [&]
+      void run()
       {
          auto const now = clock::now();
          ran.push_back(now);
@@ -254,28 +246,56 @@ TEST_CASE("view timer: a task repeated every 10 ms keeps its period"
          deadline += period;
          while (deadline <= now)    // a period or more late: skip ahead
             deadline += period;
-         l.v.post(deadline - clock::now(), task);
-      };
-
-   // Started from the loop, once it runs: an app takes a while to start.
-   l.v.post(
-      [&]
-      {
-         deadline = clock::now() + period;
-         l.v.post(period, task);
+         l.v.post(deadline - clock::now(), [this] { run(); });
       }
-   );
+
+      // How late each run was, in ms.
+      std::vector<double> lateness() const
+      {
+         std::vector<double> r;
+         for (std::size_t i = 0; i != ran.size(); ++i)
+            r.push_back(ms(ran[i] - due[i]).count());
+         return r;
+      }
+
+      test_loop&                       l;
+      clock::duration                  period;
+      std::size_t                      count;
+      clock::time_point                deadline = {};
+      std::vector<clock::time_point>   ran = {};
+      std::vector<clock::time_point>   due = {};
+   };
+}
+
+TEST_CASE("view timer: a task repeated every 10 ms keeps its period"
+   , "[view_timer][timing]")
+{
+   // Checked: no run is early, the median run is less than median_bound
+   // late, and the median of the last quarter of the runs is less than
+   // drift_bound later than that of the first (no drift). Load makes some
+   // runs late, not most: under heavy load (24 spin loops on 8 CPU
+   // threads) the median of good runs reached 2.2 ms, while broken ones,
+   // polled only by a host's 60 or 64 Hz safety net, start at 10 ms. The
+   // 95% and the worst are reported, not checked.
+   constexpr auto period = 10ms;
+   constexpr double median_bound = 5.0;   // ms
+   constexpr double drift_bound = 1.0;    // ms
+   constexpr std::size_t count = 200;
+
+   test_loop l;
+   repeated_task task{l, period, count};
+   task.ran.reserve(count);
+   task.due.reserve(count);
+   task.start();
    REQUIRE(l.run(count * period + 5s));
 
-   std::vector<double> late;
-   for (std::size_t i = 0; i != count; ++i)
-      late.push_back(ms(ran[i] - due[i]).count());
+   auto late = task.lateness();
    auto const quarter = count / 4;
    double const all = median(late);
    double const first = median({late.begin(), late.begin() + quarter});
    double const last = median({late.end() - quarter, late.end()});
-   auto const skipped =
-      (due.back() - due.front()) / period - std::ptrdiff_t(count - 1);
+   auto const skipped = (task.due.back() - task.due.front()) / period
+      - std::ptrdiff_t(count - 1);
 
    std::sort(late.begin(), late.end());
    INFO("lateness median " << all << " ms (first quarter " << first

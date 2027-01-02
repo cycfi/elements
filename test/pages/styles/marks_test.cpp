@@ -304,7 +304,7 @@ TEST_CASE("marks page: decibel fader figure", "[marks_page]")
                0.8,                             // label font size
                scale
             ),
-            scale.position(0)                   // start at unity
+            scale.position(-15)                 // -15 dB: 0 dB tick shows
          );
       };
 

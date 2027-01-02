@@ -5,6 +5,40 @@ would otherwise have lived in commit bodies (commit messages are kept to a
 single subject line). Hashes are the post-rewrite short hashes on the branch
 named in the heading.
 
+## 2027-01-02 -- native GTK menu bars, and six fixes (develop)
+
+**TL;DR:** The GTK host gets a native menu bar, and a subject that throws
+no longer crashes the view's next event. Tested together on one tree: Mac
+Quartz 625/625 and Skia 627/627, Windows Direct2D and Skia 626/626, Linux
+x11 626/626, wayland 624/624, gtk on x11 and on wayland 620/620.
+
+- `f628a4ef` `proxy_base`'s forwarders called `prepare_subject`, the
+  subject, then `restore_subject`, so a throw skipped the restore, and a
+  `scale_element` kept a canvas state for a canvas that was gone; the next
+  event restored it and emptied the new canvas's state stack (SIGSEGV). A
+  file-local scope now restores on a throw too, in all 15 forwarders. Test
+  "view canvas: an event that throws leaves the view working" (a click, a
+  key, a draw) crashed before the fix. Elements B29.
+- `87875381` `int poll_fd()` in `<elements/base_view.hpp>`: the fd a plugin
+  host waits on, as on the X11 and Wayland hosts the views' wake fd, so a
+  view's `poll_asap` reaches a host's own loop; -1 on the other hosts.
+  `poll_views` clears it.
+- `3b847654` The decibel fader figure, regenerated, with the thumbs at
+  -15 dB so the longer 0 dB tick shows.
+- `21b1939b` The Windows host makes a view's Direct2D render target with
+  its window, not at the first WM_PAINT, which it had blocked for 105 to
+  770 ms. The first paint: 124 to 33 ms median; making the view: 21 to
+  131 ms, so the cost moved, not gone. The first paint makes one if there
+  is none (device loss, zero size).
+- `4d29c469` GTK on Wayland has no window positions, so the window
+  position test warns and checks nothing there. Elements B25.
+- `4147cb9a` view.adoc: a refresh by reference is batched for the next
+  poll, one walk for all. Elements B24.
+- `f581c579` The GTK host shows the app's menus in a GtkMenuBar in each
+  titled window, with shortcuts, the standard Edit items sent to the
+  view, and items enabled and checked as the app says each time a menu
+  opens; GNOME has no application menu, so its items go to File.
+
 ## 2027-01-02 -- period test judged by its median lateness (develop)
 
 **TL;DR:** The view timer's period test no longer fails on a loaded

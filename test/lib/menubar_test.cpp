@@ -15,16 +15,22 @@
 #elif defined(ELEMENTS_HOST_UI_LIBRARY_WIN32)
 # include <elements/window.hpp>
 # include <string>
+#elif defined(ELEMENTS_HOST_UI_LIBRARY_GTK)
+# include <elements/window.hpp>
+# include <gtk/gtk.h>
+# include <chrono>
+# include <string>
+# include <vector>
 #endif
 
 using namespace cycfi::elements;
 
 // The app's menu bar, the operating system's own. Every host keeps the
 // menus given. On macOS the test reads the bar back from AppKit, on
-// Windows from a window's menu, and on the headless host it chooses
-// items by their titles; each works the bar as a click would: an item
-// runs its function, and enabled and checked are asked as the menu
-// opens.
+// Windows from a window's menu, on GTK from a window's GtkMenuBar, and
+// on the headless host it chooses items by their titles; each works the
+// bar as a click would: an item runs its function, and enabled and
+// checked are asked as the menu opens.
 
 #if defined(ELEMENTS_HOST_UI_LIBRARY_WIN32)
 namespace
@@ -50,6 +56,133 @@ namespace
       return GetMenuState(m, i, MF_BYPOSITION);
    }
 }
+#elif defined(ELEMENTS_HOST_UI_LIBRARY_GTK)
+namespace cycfi::elements
+{
+   GtkWidget* get_window(host_window& h);
+}
+
+namespace
+{
+   // GTK sizes a window from its event loop, which the tests do not run.
+   void pump()
+   {
+      while (g_main_context_iteration(nullptr, 0))
+         ;
+   }
+
+   bool size_is(window const& w, point p)
+   {
+      auto const until = std::chrono::steady_clock::now()
+         + std::chrono::seconds{3};
+      while (w.size() != p && std::chrono::steady_clock::now() < until)
+         pump();
+      return w.size() == p;
+   }
+
+   std::vector<GtkWidget*> children(GtkWidget* w)
+   {
+      std::vector<GtkWidget*> r;
+      GList* list = gtk_container_get_children(GTK_CONTAINER(w));
+      for (GList* i = list; i; i = i->next)
+         r.push_back(GTK_WIDGET(i->data));
+      g_list_free(list);
+      return r;
+   }
+
+   GtkWidget* find_bar(GtkWidget* w)
+   {
+      if (GTK_IS_MENU_BAR(w))
+         return w;
+      if (!GTK_IS_CONTAINER(w))
+         return nullptr;
+      for (auto c : children(w))
+      {
+         if (auto bar = find_bar(c))
+            return bar;
+      }
+      return nullptr;
+   }
+
+   GtkWidget* menubar_of(window& w)
+   {
+      return find_bar(get_window(*w.host()));
+   }
+
+   std::string title(GtkWidget* item)
+   {
+      auto text = gtk_menu_item_get_label(GTK_MENU_ITEM(item));
+      return text? text : "";
+   }
+
+   // The shortcut the item shows, as GTK spells it.
+   std::string shortcut(GtkWidget* item)
+   {
+      auto l = gtk_bin_get_child(GTK_BIN(item));
+      if (!GTK_IS_ACCEL_LABEL(l))
+         return "";
+      guint key = 0;
+      GdkModifierType mods = GdkModifierType(0);
+      gtk_accel_label_get_accel(GTK_ACCEL_LABEL(l), &key, &mods);
+      if (!key)
+         return "";
+      gchar* text = gtk_accelerator_get_label(key, mods);
+      std::string r = text;
+      g_free(text);
+      return r;
+   }
+
+   GtkWidget* submenu(GtkWidget* item)
+   {
+      return gtk_menu_item_get_submenu(GTK_MENU_ITEM(item));
+   }
+
+   // As a click on the item does.
+   void choose(GtkWidget* item)
+   {
+      gtk_menu_item_activate(GTK_MENU_ITEM(item));
+   }
+
+   // As the menu opening does: a menu is shown each time it pops up.
+   GtkWidget* open(GtkWidget* menu, std::size_t i)
+   {
+      gtk_widget_show(menu);
+      gtk_widget_hide(menu);
+      return children(menu)[i];
+   }
+
+   bool checked(GtkWidget* item)
+   {
+      return GTK_IS_CHECK_MENU_ITEM(item)
+         && gtk_check_menu_item_get_active(GTK_CHECK_MENU_ITEM(item));
+   }
+
+   // As a press of the key, with Ctrl, in the window does.
+   void type_ctrl(window& w, guint keyval)
+   {
+      GtkWidget* win = get_window(*w.host());
+      GdkKeymapKey* keys = nullptr;
+      gint n = 0;
+      gdk_keymap_get_entries_for_keyval(
+         gdk_keymap_get_for_display(gtk_widget_get_display(win))
+       , keyval, &keys, &n);
+      REQUIRE(n > 0);
+
+      GdkEvent* ev = gdk_event_new(GDK_KEY_PRESS);
+      ev->key.window = GDK_WINDOW(g_object_ref(gtk_widget_get_window(win)));
+      ev->key.send_event = true;
+      ev->key.time = GDK_CURRENT_TIME;
+      ev->key.state = GDK_CONTROL_MASK;
+      ev->key.keyval = keyval;
+      ev->key.hardware_keycode = guint16(keys[0].keycode);
+      ev->key.group = guint8(keys[0].group);
+      gdk_event_set_device(ev, gdk_seat_get_keyboard(
+         gdk_display_get_default_seat(gtk_widget_get_display(win))));
+      gtk_widget_event(win, ev);
+      gdk_event_free(ev);
+      g_free(keys);
+   }
+}
 #endif
 TEST_CASE("The app's menu bar is the platform's own with the menus given")
 {
@@ -59,6 +192,11 @@ TEST_CASE("The app's menu bar is the platform's own with the menus given")
    // content keeps its size.
    window w{"menubar test", window::standard, rect{20, 20, 420, 320}};
    auto const content = w.size();
+#elif defined(ELEMENTS_HOST_UI_LIBRARY_GTK)
+   // A window made before the menus are given takes them, and its
+   // content keeps its size.
+   window w{"menubar test", window::standard, rect{20, 20, 420, 320}};
+   CHECK(size_is(w, {400, 300}));
 #endif
 
    int opened = 0;
@@ -187,6 +325,61 @@ TEST_CASE("The app's menu bar is the platform's own with the menus given")
    REQUIRE(recent_menu != nullptr);
    choose(hwnd, recent_menu, 0);
    CHECK(recent == 1);
+#elif defined(ELEMENTS_HOST_UI_LIBRARY_GTK)
+   CHECK(size_is(w, {400, 300}));
+
+   // GNOME has no application menu: its items go to the end of File,
+   // before Quit.
+   GtkWidget* bar = menubar_of(w);
+   REQUIRE(bar != nullptr);
+   auto const top = children(bar);
+   REQUIRE(top.size() == 3);
+   CHECK(title(top[0]) == "File");
+   CHECK(title(top[1]) == "Edit");
+   CHECK(title(top[2]) == "Window");
+
+   GtkWidget* file = submenu(top[0]);
+   REQUIRE(file != nullptr);
+   auto const items = children(file);
+   REQUIRE(items.size() == 9);
+   CHECK(title(items[0]) == "Open...");
+   CHECK(shortcut(items[0]) == "Ctrl+O");
+   CHECK(title(items[6]) == "Settings...");
+   CHECK(shortcut(items[6]) == "Ctrl+,");
+   CHECK(title(items[8]) == "Quit");
+   CHECK(shortcut(items[8]) == "Ctrl+Q");
+
+   choose(items[0]);
+   CHECK(opened == 1);
+   choose(items[6]);
+   CHECK(settings == 1);
+
+   // A shortcut typed in the window chooses its item.
+   type_ctrl(w, GDK_KEY_o);
+   CHECK(opened == 2);
+
+   CHECK(GTK_IS_SEPARATOR_MENU_ITEM(items[1]));
+   CHECK(!gtk_widget_get_sensitive(open(file, 2)));
+   can_reset = true;
+   CHECK(gtk_widget_get_sensitive(open(file, 2)));
+
+   CHECK(checked(open(file, 3)));
+   choose(items[3]);
+   CHECK(!restore);
+   CHECK(!checked(open(file, 3)));
+
+   GtkWidget* recent_menu = submenu(items[4]);
+   REQUIRE(recent_menu != nullptr);
+   choose(children(recent_menu)[0]);
+   CHECK(recent == 1);
+
+   // The Edit menu names the keys the view takes as they are typed.
+   auto const edit = children(submenu(top[1]));
+   REQUIRE(edit.size() == 9);
+   CHECK(title(edit[0]) == "Undo");
+   CHECK(shortcut(edit[0]) == "Ctrl+Z");
+   CHECK(title(edit[8]) == "Select All");
+   CHECK(shortcut(edit[8]) == "Ctrl+A");
 #endif
 }
 
@@ -212,6 +405,18 @@ TEST_CASE("An app starts with the platform's standard menus")
    HMENU file = GetSubMenu(bar, 0);
    REQUIRE(GetMenuItemCount(file) == 1);
    CHECK(item_text(file, 0) == L"Exit");
+#elif defined(ELEMENTS_HOST_UI_LIBRARY_GTK)
+   window w{"menubar default"};
+   GtkWidget* bar = menubar_of(w);
+   REQUIRE(bar != nullptr);
+   auto const top = children(bar);
+   REQUIRE(top.size() == 3);
+   CHECK(title(top[0]) == "File");
+   CHECK(title(top[1]) == "Edit");
+   CHECK(title(top[2]) == "Window");
+   auto const file = children(submenu(top[0]));
+   REQUIRE(file.size() == 1);
+   CHECK(title(file[0]) == "Quit");
 #endif
 }
 

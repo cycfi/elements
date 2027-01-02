@@ -8,6 +8,7 @@
 #include <elements/base_view.hpp>
 #include <elements/support/error_handler.hpp>
 #include <elements/window.hpp>
+#include <elements/view.hpp>
 #include <artist/resources.hpp>
 #include <artist/canvas.hpp>
 #include <elements/support/perf.hpp>
@@ -881,6 +882,9 @@ namespace cycfi::elements
       return G_SOURCE_REMOVE;
    }
 
+   // The view made on a window, kept on the window.
+   constexpr char const* window_view_data = "elements-view";
+
    GtkWidget* make_view(base_view& view, GtkWidget* parent)
    {
 #if defined(ARTIST_SKIA)
@@ -991,11 +995,26 @@ namespace cycfi::elements
       g_object_add_weak_pointer(G_OBJECT(content_view)
          , reinterpret_cast<gpointer*>(&host_view_h->_widget));
 
+      // The Edit menu's items find the window's view. See detail below.
+      g_object_set_data(G_OBJECT(parent), window_view_data, &view);
+
       // Add the view to its window last. A window made once the app is
       // running is realized and shown already: adding a child realizes it
       // at once, before any later "realize" handler, and leaves it hidden
-      // until shown itself.
-      gtk_container_add(GTK_CONTAINER(parent), content_view);
+      // until shown itself. A titled window holds its menu bar and its
+      // view in a box: the view takes the space below the bar.
+      GtkWidget* into = parent;
+      if (GTK_IS_WINDOW(parent))
+      {
+         auto box = gtk_bin_get_child(GTK_BIN(parent));
+         if (box && GTK_IS_BOX(box))
+         {
+            into = box;
+            gtk_widget_set_hexpand(content_view, true);
+            gtk_widget_set_vexpand(content_view, true);
+         }
+      }
+      gtk_container_add(GTK_CONTAINER(into), content_view);
       gtk_widget_show(content_view);
 
       // $$$ TODO: do this $$$
@@ -1103,6 +1122,9 @@ namespace cycfi::elements
       }
       if (_view->_parent)
       {
+         auto parent = G_OBJECT(_view->_parent);
+         if (g_object_get_data(parent, window_view_data) == this)
+            g_object_set_data(parent, window_view_data, nullptr);
          g_signal_handlers_disconnect_by_data(_view->_parent, this);
          g_object_remove_weak_pointer(G_OBJECT(_view->_parent)
             , reinterpret_cast<gpointer*>(&_view->_parent));
@@ -1126,11 +1148,19 @@ namespace cycfi::elements
       return {float(x), float(y)};
    }
 
-   // The view's window is sized: the view is its content.
-   // The view's window is sized: the view is its content.
+   namespace detail
+   {
+      // Defined in app.cpp
+      int menubar_height(GtkWidget* window);
+   }
+
+   // The view's window is sized: the view is its content, below the
+   // window's menu bar.
    void base_view::size(elements::extent p)
    {
-      gtk_window_resize(GTK_WINDOW(gtk_widget_get_toplevel(_view->_widget)), p.x, p.y);
+      auto top = gtk_widget_get_toplevel(_view->_widget);
+      gtk_window_resize(GTK_WINDOW(top), p.x
+       , p.y + detail::menubar_height(top));
    }
 
    void base_view::refresh()
@@ -1172,6 +1202,31 @@ namespace cycfi::elements
    // Nothing to do here: this host finds its resources by path and needs
    // no registration step. Declared for every platform so a plugin may
    // call it at load time without knowing which one it is on.
+   namespace detail
+   {
+      // The view made on a window, and a key it takes as if typed: the
+      // Edit menu's items reach a view so. See app.cpp.
+      view* window_view(GtkWidget* window)
+      {
+         auto* v = static_cast<base_view*>(
+            g_object_get_data(G_OBJECT(window), window_view_data));
+         return dynamic_cast<view*>(v);
+      }
+
+      // A press with no release, as the menu sends no key up: the key is
+      // marked up so the next press is not taken for a repeat.
+      void view_key(GtkWidget* window, key_code key, int mods)
+      {
+         auto* v = static_cast<base_view*>(
+            g_object_get_data(G_OBJECT(window), window_view_data));
+         if (!v)
+            return;
+         auto& keys = platform_access::get_host_view(*v)->_keys;
+         handle_key(*v, keys, {key, key_action::press, mods});
+         keys[key] = key_action::release;
+      }
+   }
+
    void init_resources()
    {
    }

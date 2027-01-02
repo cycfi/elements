@@ -29,6 +29,16 @@ namespace cycfi::elements
    GtkApplication* get_app();
    bool app_is_activated();
 
+   // The app's menu bar on a titled window: see app.cpp. A window shows
+   // the bar from its making to its end. Its size is its content's, the
+   // bar's height aside.
+   namespace detail
+   {
+      void  show_menubar(GtkWidget* window);
+      void  hide_menubar(GtkWidget* window);
+      int   menubar_height(GtkWidget* window);
+   }
+
    GtkWidget* get_window(host_window& h)
    {
       return h.host;
@@ -83,6 +93,10 @@ namespace cycfi::elements
             g_signal_connect(win, "delete-event",
                G_CALLBACK(on_window_delete), _window);
 
+            // Before the view: the bar takes its shortcuts first.
+            if (style_ & with_title)
+               detail::show_menubar(win);
+
             for (auto f : _window->on_activate)
                f();
 
@@ -102,6 +116,7 @@ namespace cycfi::elements
    {
       if (_window->host)
       {
+         detail::hide_menubar(_window->host);
          g_signal_handlers_disconnect_by_data(_window->host, _window);
          // GTK holds a toplevel until it is destroyed: dropping our
          // reference alone leaves the window up.
@@ -116,13 +131,15 @@ namespace cycfi::elements
       auto win = GTK_WINDOW(_window->host);
       gint width, height;
       gtk_window_get_size(win, &width, &height);
+      height -= detail::menubar_height(_window->host);
       return {float(width), float(height)};
    }
 
    void window::size(point const& p)
    {
       auto win = GTK_WINDOW(_window->host);
-      gtk_window_resize(win, p.x, p.y);
+      gtk_window_resize(win, p.x, p.y
+       + detail::menubar_height(_window->host));
    }
 
    void window::limits(view_limits limits_)
@@ -178,6 +195,11 @@ namespace cycfi::elements
                hints.min_height += decoration_height;
                hints.max_height += decoration_height;
             }
+
+            // The content is the view's, below the bar.
+            auto const bar = detail::menubar_height(_window->host);
+            hints.min_height += bar;
+            hints.max_height += bar;
 
             gtk_window_set_geometry_hints(
                win,

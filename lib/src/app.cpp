@@ -19,9 +19,10 @@ namespace cycfi::elements
    }
 
 #if !defined(ELEMENTS_HOST_UI_LIBRARY_COCOA) \
-   && !defined(ELEMENTS_HOST_UI_LIBRARY_WIN32)
-   // Only macOS and Windows show the menu bar so far. Elsewhere the menus
-   // are kept, and nothing is shown.
+   && !defined(ELEMENTS_HOST_UI_LIBRARY_WIN32) \
+   && !defined(ELEMENTS_HOST_UI_LIBRARY_GTK)
+   // Only macOS, Windows and GTK show the menu bar so far. Elsewhere the
+   // menus are kept, and nothing is shown.
    void app::menubar(std::vector<menu> menus)
    {
       _menus = std::move(menus);

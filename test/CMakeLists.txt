@@ -156,6 +156,13 @@ if (ELEMENTS_HOST_UI_LIBRARY STREQUAL "x11")
    find_package(X11 REQUIRED)
    target_link_libraries(elements_test PRIVATE X11::X11)
 endif()
+
+# The menu bar test reads the bar back from GTK; the tests pump GLib's loop.
+if (ELEMENTS_HOST_UI_LIBRARY STREQUAL "gtk")
+   find_package(PkgConfig REQUIRED)
+   pkg_check_modules(GTK3 REQUIRED IMPORTED_TARGET gtk+-3.0)
+   target_link_libraries(elements_test PRIVATE PkgConfig::GTK3)
+endif()
 target_include_directories(elements_test PRIVATE ${CMAKE_CURRENT_LIST_DIR})
 
 # Artist's Quartz backend measures and draws text through Core Text and

@@ -37,8 +37,7 @@
 
 #if defined(ELEMENTS_HOST_UI_LIBRARY_GTK)
 # include <chrono>
-// From GLib, which the GTK host links; the tests have no GTK include path.
-extern "C" int g_main_context_iteration(void* context, int may_block);
+# include <glib.h>     // the GTK host's event loop
 #elif defined(ELEMENTS_HOST_UI_LIBRARY_WAYLAND)
 # include <chrono>
 // From libdecor, which the Wayland host links, and the host's own context.

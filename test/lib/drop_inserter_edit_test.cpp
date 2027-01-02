@@ -57,7 +57,7 @@ namespace
    {
       if (a == b)
          return false;
-      auto near = [](float x, float y) { return std::abs(x - y) < 0.01f; };
+      auto nearly = [](float x, float y) { return std::abs(x - y) < 0.01f; };
       auto const line = rect{
          std::min(a.x, b.x), std::min(a.y, b.y)
        , std::max(a.x, b.x), std::max(a.y, b.y)};
@@ -68,8 +68,8 @@ namespace
             continue;
          auto const w = cmd.line_width / 2;
          auto const g = cmd.geometry.inset(w, w);
-         if (near(g.left, line.left) && near(g.top, line.top)
-            && near(g.right, line.right) && near(g.bottom, line.bottom))
+         if (nearly(g.left, line.left) && nearly(g.top, line.top)
+            && nearly(g.right, line.right) && nearly(g.bottom, line.bottom))
             return true;
       }
       return false;

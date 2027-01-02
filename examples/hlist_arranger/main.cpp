@@ -93,6 +93,74 @@ namespace
       // Opened after the click that asked for it.
       view_.post([&view_, menu]{ menu->open(view_); });
    }
+
+   // A cell of the list, for the name at `index`.
+   element_ptr make_cell(std::size_t index)
+   {
+      return share(
+         draggable(
+            margin({10, 6, 10, 6}, label(names.empty()? "" : names[index]))
+         )
+      );
+   }
+
+   // Names pasted or dropped, moved and erased: the same is done to
+   // `names` and to the list that shows them.
+   void connect_edits(
+      drop_inserter_element& inserter, list& cells, view& view_)
+   {
+      inserter.on_paste = [&](drop_info const& info, std::size_t ix)
+      {
+         if (!contains_plain_text(info.data))
+            return false;
+
+         auto added = names_in(get_plain_text(info.data));
+         names.insert(names.begin() + ix, added.begin(), added.end());
+         cells.insert(ix, added.size());
+         view_.refresh();
+         return true;
+      };
+
+      inserter.on_move =
+         [&](std::size_t pos, std::vector<std::size_t> const& indices)
+         {
+            move_indices(names, pos, indices);
+            view_.refresh();
+         };
+
+      inserter.on_erase = [&](std::vector<std::size_t> const& indices)
+      {
+         erase_indices(names, indices);
+         view_.refresh();
+      };
+   }
+
+   // The names, as text, one a line: what on_paste takes. With it, the
+   // names copy, cut and paste, and their erases and drops can be undone.
+   payload copy_names(std::vector<std::size_t> const& indices)
+   {
+      return {{"text/plain", text_of(names, indices)}};
+   }
+
+   // A menu of new names to insert at `ix`, undoably.
+   void open_insert_menu(
+      view& view_, drop_inserter_element& inserter, std::size_t ix, point p)
+   {
+      auto add = [&, ix](std::string name)
+      {
+         return [&, ix, name]()
+         {
+            payload pl{{"text/plain", name}};
+            inserter.insert(view_, pl, ix);
+         };
+      };
+
+      open_context_menu(view_, inserter, p, {
+         {"Victor", add("Victor")},
+         {"Whiskey", add("Whiskey")},
+         {"X-ray", add("X-ray")}
+      });
+   }
 }
 
 int main(int argc, char* argv[])
@@ -104,82 +172,28 @@ int main(int argc, char* argv[])
 
    view view_(_win);
 
-   auto make_cell = [&](size_t index)
-   {
-      return share(
-         draggable(
-            margin({10, 6, 10, 6}, label(names.empty()? "" : names[index]))
-         )
-      );
-   };
-
    // Each cell as wide as its name.
-   auto cp = basic_hcell_sizing_composer(names.size(), make_cell);
-   auto list = hlist(cp, false);
-   auto drop_inserter_ =
+   auto cp = basic_hcell_sizing_composer(names.size(), &make_cell);
+   auto cells = hlist(cp, false);
+   auto inserter =
       share(
          drop_inserter(
-            margin({10, 10, 15, 10}, link(list)),
+            margin({10, 10, 15, 10}, link(cells)),
             {"text/uri-list", "text/plain"}
          )
       );
 
-   drop_inserter_->on_move =
-      [&](std::size_t pos, std::vector<std::size_t> const& indices)
-      {
-         move_indices(names, pos, indices);
-         view_.refresh();
-      };
+   connect_edits(*inserter, cells, view_);
+   inserter->on_copy = copy_names;
 
-   drop_inserter_->on_erase =
-      [&](std::vector<std::size_t> const& indices)
-      {
-         erase_indices(names, indices);
-         view_.refresh();
-      };
-
-   // Names, as text, one a line: what on_copy makes of the selection, to
-   // copy, cut and paste, and to undo erases and drops with.
-   drop_inserter_->on_paste =
-      [&](drop_info const& info, std::size_t ix)
-      {
-         if (!contains_plain_text(info.data))
-            return false;
-         auto add = names_in(get_plain_text(info.data));
-         names.insert(names.begin() + ix, add.begin(), add.end());
-         list.insert(ix, add.size());
-         view_.refresh();
-         return true;
-      };
-
-   drop_inserter_->on_copy =
-      [&](std::vector<std::size_t> const& indices)
-      {
-         return payload{{"text/plain", text_of(names, indices)}};
-      };
-
-   // A right click on the insertion point opens a menu of new names to
-   // insert there, undoably.
-   drop_inserter_->on_context =
-      [&](std::size_t ix, point p)
-      {
-         auto add = [&, ix](std::string name)
-         {
-            return [&, ix, name]()
-            {
-               payload pl{{"text/plain", name}};
-               drop_inserter_->insert(view_, pl, ix);
-            };
-         };
-         open_context_menu(view_, *drop_inserter_, p, {
-            {"Victor", add("Victor")},
-            {"Whiskey", add("Whiskey")},
-            {"X-ray", add("X-ray")}
-         });
-      };
+   // A right click on the insertion point opens the menu there.
+   inserter->on_context = [&](std::size_t ix, point p)
+   {
+      open_insert_menu(view_, *inserter, ix, p);
+   };
 
    view_.content(
-      hscroller(align_left_top(hold(drop_inserter_))),
+      hscroller(align_left_top(hold(inserter))),
       make_bkd()
    );
 

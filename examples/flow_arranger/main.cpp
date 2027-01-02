@@ -94,39 +94,17 @@ namespace
       // Opened after the click that asked for it.
       view_.post([&view_, menu]{ menu->open(view_); });
    }
-}
 
-int main(int argc, char* argv[])
-{
-   app _app("Flow Arranger");
-   init_resources();
-   window _win(_app.name());
-   _win.on_close = [&_app]() { _app.stop(); };
-
-   view view_(_win);
-
-   // The flow's elements, one per name, in the same order.
-   auto make_item = [](std::string const& name) -> element_ptr
+   // The flow's element for a name.
+   element_ptr make_item(std::string const& name)
    {
       return share(draggable(margin({10, 6, 10, 6}, label(name))));
-   };
+   }
 
-   flow_composite items;
-   for (auto const& name : names)
-      items.push_back(make_item(name));
-
-   auto flow_ = share(flow(items));
-   auto drop_inserter_ =
-      share(
-         drop_inserter(
-            margin({10, 10, 15, 10}, hold(flow_)),
-            {"text/uri-list", "text/plain"}
-         )
-      );
-
-   // The flow's justification, to try each.
-   auto justification =
-      selection_menu(
+   // A menu of the flow's justifications, to try each.
+   auto justification_menu(flow_element& flow_, view& view_)
+   {
+      return selection_menu(
          [&](std::string_view select)
          {
             auto j = justify::left;
@@ -136,39 +114,24 @@ int main(int argc, char* argv[])
                j = justify::center;
             else if (select == "Full")
                j = justify::full;
-            flow_->justification(j);
+            flow_.justification(j);
             view_.post([&]{ view_.layout(); });
          },
          {"Left", "Right", "Center", "Full"}
       ).first;
+   }
 
-   // The indices are the items'. Keep the elements in the order of the
-   // names, then reflow. Lay out after the event that called us returns.
-   drop_inserter_->on_move =
-      [&](std::size_t pos, std::vector<std::size_t> const& indices)
-      {
-         move_indices(names, pos, indices);
-         move_indices(items, pos, indices);
-         items.reflow();
-         view_.post([&]{ view_.layout(); });
-      };
-
-   drop_inserter_->on_erase =
-      [&](std::vector<std::size_t> const& indices)
-      {
-         erase_indices(names, indices);
-         erase_indices(items, indices);
-         view_.post([&]{ view_.layout(); });
-      };
-
-   // Names, as text, one a line: what on_copy makes of the selection, to
-   // copy, cut and paste, and to undo erases and drops with. Each name
-   // dropped gets an element, then the items reflow.
-   drop_inserter_->on_paste =
-      [&](drop_info const& info, std::size_t ix)
+   // Names pasted or dropped, moved and erased. `items` holds the flow's
+   // elements, in the order of the names: keep them so, then reflow. Lay
+   // out after the event that called us returns.
+   void connect_edits(
+      drop_inserter_element& inserter, flow_composite& items, view& view_)
+   {
+      inserter.on_paste = [&](drop_info const& info, std::size_t ix)
       {
          if (!contains_plain_text(info.data))
             return false;
+
          for (auto const& name : names_in(get_plain_text(info.data)))
          {
             names.insert(names.begin() + ix, name);
@@ -180,36 +143,87 @@ int main(int argc, char* argv[])
          return true;
       };
 
-   drop_inserter_->on_copy =
-      [&](std::vector<std::size_t> const& indices)
-      {
-         return payload{{"text/plain", text_of(names, indices)}};
-      };
-
-   // A right click on the insertion point opens a menu of new names to
-   // insert there, undoably.
-   drop_inserter_->on_context =
-      [&](std::size_t ix, point p)
-      {
-         auto add = [&, ix](std::string name)
+      inserter.on_move =
+         [&](std::size_t pos, std::vector<std::size_t> const& indices)
          {
-            return [&, ix, name]()
-            {
-               payload pl{{"text/plain", name}};
-               drop_inserter_->insert(view_, pl, ix);
-            };
+            move_indices(names, pos, indices);
+            move_indices(items, pos, indices);
+            items.reflow();
+            view_.post([&]{ view_.layout(); });
          };
-         open_context_menu(view_, *drop_inserter_, p, {
-            {"Victor", add("Victor")},
-            {"Whiskey", add("Whiskey")},
-            {"X-ray", add("X-ray")}
-         });
+
+      inserter.on_erase = [&](std::vector<std::size_t> const& indices)
+      {
+         erase_indices(names, indices);
+         erase_indices(items, indices);
+         view_.post([&]{ view_.layout(); });
+      };
+   }
+
+   // The names, as text, one a line: what on_paste takes. With it, the
+   // names copy, cut and paste, and their erases and drops can be undone.
+   payload copy_names(std::vector<std::size_t> const& indices)
+   {
+      return {{"text/plain", text_of(names, indices)}};
+   }
+
+   // A menu of new names to insert at `ix`, undoably.
+   void open_insert_menu(
+      view& view_, drop_inserter_element& inserter, std::size_t ix, point p)
+   {
+      auto add = [&, ix](std::string name)
+      {
+         return [&, ix, name]()
+         {
+            payload pl{{"text/plain", name}};
+            inserter.insert(view_, pl, ix);
+         };
       };
 
+      open_context_menu(view_, inserter, p, {
+         {"Victor", add("Victor")},
+         {"Whiskey", add("Whiskey")},
+         {"X-ray", add("X-ray")}
+      });
+   }
+}
+
+int main(int argc, char* argv[])
+{
+   app _app("Flow Arranger");
+   init_resources();
+   window _win(_app.name());
+   _win.on_close = [&_app]() { _app.stop(); };
+
+   view view_(_win);
+
+   flow_composite items;
+   for (auto const& name : names)
+      items.push_back(make_item(name));
+
+   auto flow_ = share(flow(items));
+   auto inserter =
+      share(
+         drop_inserter(
+            margin({10, 10, 15, 10}, hold(flow_)),
+            {"text/uri-list", "text/plain"}
+         )
+      );
+
+   connect_edits(*inserter, items, view_);
+   inserter->on_copy = copy_names;
+
+   // A right click on the insertion point opens the menu there.
+   inserter->on_context = [&](std::size_t ix, point p)
+   {
+      open_insert_menu(view_, *inserter, ix, p);
+   };
+
+   auto justification = justification_menu(*flow_, view_);
    view_.content(
       vtile(
          margin({10, 10, 10, 0}, align_left(hsize(150, justification))),
-         vscroller(align_top(hold(drop_inserter_)))
+         vscroller(align_top(hold(inserter)))
       ),
       make_bkd()
    );

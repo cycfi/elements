@@ -4,6 +4,8 @@
    Distributed under the MIT License (https://opensource.org/licenses/MIT)
 =============================================================================*/
 #include <elements.hpp>
+#include <functional>
+#include <string>
 
 using namespace cycfi::elements;
 using cycfi::artist::rgba;
@@ -13,6 +15,57 @@ namespace
    // Main window background color
    auto constexpr bkd_color = rgba(35, 35, 37, 255);
    auto background = box(bkd_color);
+
+   // Makes an item's function: it shows the text given.
+   using say_function = std::function<app::item::function(std::string)>;
+
+   say_function say_in(basic_label& status, view& view_)
+   {
+      return [&](std::string what)
+      {
+         return [&, what]
+         {
+            // A new text has a new size: lay out and redraw the view.
+            status.set_text(what);
+            view_.layout();
+            view_.refresh();
+         };
+      };
+   }
+
+   // An item's shortcut is optional; mod_action is Cmd on macOS and Ctrl
+   // elsewhere. Close is enabled while `open`.
+   auto file_menu(say_function say, bool& open)
+   {
+      return app::menu("File",
+         app::item("New", {key_code::n, mod_action}
+          , [say, &open] { open = true; say("New")(); }),
+         app::item("Open...", {key_code::o, mod_action}
+          , [say, &open] { open = true; say("Open")(); }),
+         app::menu("Open Recent",
+            app::item("Nebula", say("Open Recent: Nebula")),
+            app::item("Quasar", say("Open Recent: Quasar"))
+         ),
+         app::separator(),
+         app::item("Close", {key_code::w, mod_action}
+          , [say, &open] { open = false; say("Close")(); })
+            .enabled([&open] { return open; })
+      );
+   }
+
+   // Show Grid is checked while `grid`.
+   auto view_menu(say_function say, bool& grid)
+   {
+      return app::menu("View",
+         app::item("Show Grid"
+          , [say, &grid]
+            {
+               grid = !grid;
+               say(grid? "Grid on" : "Grid off")();
+            })
+            .checked([&grid] { return grid; })
+      );
+   }
 }
 
 int main(int argc, char* argv[])
@@ -27,48 +80,21 @@ int main(int argc, char* argv[])
 
    // The window shows the last item chosen.
    auto status = share(label("Choose an item from the menu bar"));
-   auto say = [&](std::string what)
-   {
-      return [&, what]
-      {
-         // A new text has a new size: lay out and redraw the view.
-         status->set_text(what);
-         _view.layout();
-         _view.refresh();
-      };
-   };
+   auto say = say_in(*status, _view);
 
    bool open = false;
    bool grid = true;
 
    // About goes in the application menu on macOS, in File on Windows.
-   // An item's shortcut is optional; mod_action is Cmd on macOS and Ctrl
-   // elsewhere. enabled and checked are asked each time the menu opens.
-   // The menus follow the platform's order: File, Edit, View, Window.
+   // enabled and checked are asked each time the menu opens. The menus
+   // follow the platform's order: File, Edit, View, Window.
    _app.menubar(
       app::app_menu(
          app::item("About Menubar", say("About"))
       ),
-      app::menu("File",
-         app::item("New", {key_code::n, mod_action}
-          , [&] { open = true; say("New")(); }),
-         app::item("Open...", {key_code::o, mod_action}
-          , [&] { open = true; say("Open")(); }),
-         app::menu("Open Recent",
-            app::item("Nebula", say("Open Recent: Nebula")),
-            app::item("Quasar", say("Open Recent: Quasar"))
-         ),
-         app::separator(),
-         app::item("Close", {key_code::w, mod_action}
-          , [&] { open = false; say("Close")(); })
-            .enabled([&] { return open; })
-      ),
+      file_menu(say, open),
       app::edit_menu(),
-      app::menu("View",
-         app::item("Show Grid"
-          , [&] { grid = !grid; say(grid? "Grid on" : "Grid off")(); })
-            .checked([&] { return grid; })
-      ),
+      view_menu(say, grid),
       app::window_menu()
    );
 

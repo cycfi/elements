@@ -115,6 +115,82 @@ namespace
       // Opened after the click that asked for it.
       view_.post([&view_, menu]{ menu->open(view_); });
    }
+
+   // A row of the list, for the path at `index`.
+   element_ptr make_row(std::size_t index)
+   {
+      // If we start with an empty paths vector, we still need to give it a
+      // prototypical element in order to establish the size limits.
+      auto path = paths.empty()?
+         std::string{"Empty"} : paths[index].string();
+      return share(draggable(align_left(label(path))));
+   }
+
+   // Paths dropped or pasted, moved and erased: the same is done to
+   // `paths` and to the list that shows them.
+   void connect_edits(
+      drop_inserter_element& inserter, list& rows, view& view_)
+   {
+      inserter.on_paste = [&](drop_info const& info, std::size_t ix)
+      {
+         if (!contains_filepaths(info.data))
+            return false;
+
+         auto added = get_filepaths(info.data);
+         paths.insert(paths.begin() + ix, added.begin(), added.end());
+         rows.insert(ix, added.size());
+         view_.refresh();
+         return true;
+      };
+
+      inserter.on_move =
+         [&](std::size_t pos, std::vector<std::size_t> const& indices)
+         {
+            move_indices(paths, pos, indices);
+            view_.refresh();
+         };
+
+      inserter.on_erase = [&](std::vector<std::size_t> const& indices)
+      {
+         erase_indices(paths, indices);
+         view_.refresh();
+      };
+   }
+
+   // The paths, as on_paste takes them: one file:// URI a line. With it,
+   // the list copies, cuts and pastes, here and with other applications,
+   // and its erases and drops can be undone.
+   payload copy_paths(std::vector<std::size_t> const& indices)
+   {
+      std::string uris;
+      for (auto i : indices)
+      {
+         if (!uris.empty())
+            uris += '\n';
+         uris += "file://" + paths[i].string();
+      }
+      return {{"text/uri-list", uris}};
+   }
+
+   // A menu of new paths to insert at `ix`, undoably.
+   void open_insert_menu(
+      view& view_, drop_inserter_element& inserter, std::size_t ix, point p)
+   {
+      auto add = [&, ix](std::string path)
+      {
+         return [&, ix, path]()
+         {
+            payload pl{{"text/uri-list", "file://" + path}};
+            inserter.insert(view_, pl, ix);
+         };
+      };
+
+      open_context_menu(view_, inserter, p, {
+         {"New file", add("/home/user/documents/new_file.txt")},
+         {"Readme", add("/home/user/documents/readme.md")},
+         {"Notes", add("/home/user/documents/notes.txt")}
+      });
+   }
 }
 
 int main(int argc, char* argv[])
@@ -129,96 +205,27 @@ int main(int argc, char* argv[])
 
    view view_(_win);
 
-   size_t list_size = paths.size();
-   auto && make_row = [&](size_t index)
-   {
-      // If we start with an empty paths vector, we still need to give it a prototypical
-      // element in order to establish the size limits.
-      std::string path = paths.empty()? std::string{"Empty"} : paths[index].string();
-
-      return share(
-         draggable(
-            align_left(label(path))
-         )
-      );
-   };
-
-   auto cp = basic_vcell_composer(list_size, make_row);
-   auto list = vlist(cp, false);
-   auto drop_inserter_ =
+   auto cp = basic_vcell_composer(paths.size(), &make_row);
+   auto rows = vlist(cp, false);
+   auto inserter =
       share(
          drop_inserter(
-            margin({10, 10, 15, 10}, link(list)),
+            margin({10, 10, 15, 10}, link(rows)),
             {"text/uri-list"}
          )
       );
 
-   drop_inserter_->on_paste =
-      [&](drop_info const& info, std::size_t ix)
-      {
-         if (contains_filepaths(info.data))
-         {
-            auto new_paths = get_filepaths(info.data);
-            paths.insert(ix+paths.begin(), new_paths.begin(), new_paths.end());
-            list.insert(ix, new_paths.size());
-            view_.refresh();
-            return true;
-         }
-         return false;
-      };
+   connect_edits(*inserter, rows, view_);
+   inserter->on_copy = copy_paths;
 
-   drop_inserter_->on_move =
-      [&](std::size_t pos, std::vector<std::size_t> const& indices)
-      {
-         move_indices(paths, pos, indices);
-         view_.refresh();
-      };
-
-   drop_inserter_->on_erase =
-      [&](std::vector<std::size_t> const& indices)
-      {
-         erase_indices(paths, indices);
-         view_.refresh();
-      };
-
-   // The paths, as on_paste takes them: one file:// URI a line. With it,
-   // the list copies, cuts and pastes, here and with other applications,
-   // and its erases and drops can be undone.
-   drop_inserter_->on_copy =
-      [&](std::vector<std::size_t> const& indices)
-      {
-         std::string uris;
-         for (auto i : indices)
-         {
-            if (!uris.empty())
-               uris += '\n';
-            uris += "file://" + paths[i].string();
-         }
-         return payload{{"text/uri-list", uris}};
-      };
-
-   // A right click on the insertion point opens a menu of new paths to
-   // insert there, undoably.
-   drop_inserter_->on_context =
-      [&](std::size_t ix, point p)
-      {
-         auto add = [&, ix](std::string path)
-         {
-            return [&, ix, path]()
-            {
-               payload pl{{"text/uri-list", "file://" + path}};
-               drop_inserter_->insert(view_, pl, ix);
-            };
-         };
-         open_context_menu(view_, *drop_inserter_, p, {
-            {"New file", add("/home/user/documents/new_file.txt")},
-            {"Readme", add("/home/user/documents/readme.md")},
-            {"Notes", add("/home/user/documents/notes.txt")}
-         });
-      };
+   // A right click on the insertion point opens the menu there.
+   inserter->on_context = [&](std::size_t ix, point p)
+   {
+      open_insert_menu(view_, *inserter, ix, p);
+   };
 
    view_.content(
-      vscroller(align_left_top(hold(drop_inserter_))),
+      vscroller(align_left_top(hold(inserter))),
       make_bkd()
    );
 

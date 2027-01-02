@@ -12,6 +12,7 @@
 
 #include <vector>
 #include <array>
+#include <chrono>
 #include <set>
 
 namespace cycfi::elements
@@ -167,6 +168,9 @@ namespace cycfi::elements
       int                     _saved_focus = -1;
       std::vector<std::size_t> _hotkeys;
       int                     _click_tracking = -1;
+      int                     _scroll_tracking = -1;  // the wheel's child
+      std::chrono::steady_clock::time_point
+                              _scroll_time;           // its last event
       int                     _cursor_tracking = -1;
       std::set<int>           _cursor_hovering;
       bool                    _enabled = true;

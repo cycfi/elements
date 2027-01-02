@@ -19,6 +19,9 @@ namespace cycfi::elements
 {
    namespace
    {
+      // A wheel gesture goes on while its events come less than this apart.
+      constexpr auto scroll_gesture_gap = std::chrono::milliseconds{100};
+
       // Call-argument object (JSON) for a mouse_button.
       std::string btn_args(mouse_button btn)
       {
@@ -518,13 +521,31 @@ namespace cycfi::elements
 
    bool composite_base::scroll(context const& ctx, point dir, point p)
    {
+      // A wheel gesture stays with the child that took its first event,
+      // wherever the pointer goes, as a press's child gets the drag.
+      auto const now = std::chrono::steady_clock::now();
+      bool const same_gesture = now - _scroll_time < scroll_gesture_gap;
+      _scroll_time = now;
+      if (same_gesture && _scroll_tracking != -1
+         && _scroll_tracking < int(size()))
+      {
+         auto& e = at(_scroll_tracking);
+         context ectx{ctx, &e, bounds_of(ctx, _scroll_tracking)};
+         return e.scroll(ectx, dir, p);
+      }
+
+      _scroll_tracking = -1;
       if (!empty())
       {
          hit_info info = hit_element(ctx, p, true);
          if (auto ptr = info.element_ptr; ptr && artist::intersects(info.bounds, ctx.view_bounds()))
          {
             context ectx{ctx, ptr, info.bounds};
-            return ptr->scroll(ectx, dir, p);
+            if (ptr->scroll(ectx, dir, p))
+            {
+               _scroll_tracking = info.index;
+               return true;
+            }
          }
       }
       return false;

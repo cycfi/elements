@@ -92,6 +92,8 @@ namespace cycfi::elements
 
       element*                hit_test(context const& ctx, point p, bool leaf, bool control) override;
       bool                    click(context const& ctx, mouse_button btn) override;
+      bool                    scroll(context const& ctx, point dir, point p) override;
+      bool                    key(context const& ctx, key_info k) override;
       void                    close(view& view_) override;
 
       basic_button_menu*      menu_button();

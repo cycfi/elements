@@ -220,3 +220,20 @@ file(
 
 include(CTest)
 add_test(NAME elements_test COMMAND elements_test)
+
+# A plugin's bundle with no Resources folder: the test sits where a
+# plugin's code does, in Contents/MacOS, with no Contents/Resources.
+if (APPLE)
+   add_executable(no_resources_test lib/no_resources_test.cpp)
+   target_link_libraries(no_resources_test PRIVATE elements)
+   target_link_options(no_resources_test PRIVATE
+      "SHELL:-framework AppKit"
+      "SHELL:-framework CoreFoundation"
+      "SHELL:-framework CoreText"
+   )
+   set_target_properties(no_resources_test PROPERTIES
+      RUNTIME_OUTPUT_DIRECTORY
+         ${CMAKE_CURRENT_BINARY_DIR}/no_resources.bundle/Contents/MacOS
+   )
+   add_test(NAME no_resources_test COMMAND no_resources_test)
+endif()

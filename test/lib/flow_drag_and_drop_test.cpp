@@ -531,74 +531,77 @@ namespace
    };
 }
 
-TEST_CASE("flow drop inserter: moving items across rows"
+TEST_CASE("flow drop inserter: moving one item down a row"
  , "[flow_drag_and_drop]")
 {
-   SECTION("one item down a row")
-   {
-      fixture f{7};
-      mover m{f, "abcdefg"};
-      f.click(0);
-      f.drag(0, f.right_of(4));
-      f.relayout();
-      CHECK(m.calls == 1);
-      CHECK(m.pos == 5);
-      CHECK(m.indices == sel{0});
-      CHECK(m.data == "bcdeafg");
-      CHECK(m.in_order());
-      CHECK(f.s->get_selection() == sel{4});
-      CHECK(f.s->get_select_start() == 4);
-      CHECK(f.s->get_select_end() == 4);
-      CHECK(f.di->insertion_pos() == -1);
-      CHECK(!f.di->is_tracking());
-   }
-   SECTION("several items down to the last row")
-   {
-      fixture f{7};
-      mover m{f, "abcdefg"};
-      f.click(1);
-      f.click(2, mod_shift);
-      f.drag(2, f.left_of(6));
-      f.relayout();
-      CHECK(m.pos == 6);
-      CHECK(m.indices == sel{1, 2});
-      CHECK(m.data == "adefbcg");
-      CHECK(m.in_order());
-      CHECK(f.s->get_selection() == sel{4, 5});
-      CHECK(f.s->get_select_start() == 4);
-      CHECK(f.s->get_select_end() == 5);
-   }
-   SECTION("several items up, across two rows")
-   {
-      fixture f{7};
-      mover m{f, "abcdefg"};
-      f.click(5);
-      f.click(6, mod_shift);
-      f.drag(6, f.left_of(1));
-      f.relayout();
-      CHECK(m.pos == 1);
-      CHECK(m.indices == sel{5, 6});
-      CHECK(m.data == "afgbcde");
-      CHECK(m.in_order());
-      CHECK(f.s->get_selection() == sel{1, 2});
+   fixture f{7};
+   mover m{f, "abcdefg"};
+   f.click(0);
+   f.drag(0, f.right_of(4));
+   f.relayout();
+   CHECK(m.calls == 1);
+   CHECK(m.pos == 5);
+   CHECK(m.indices == sel{0});
+   CHECK(m.data == "bcdeafg");
+   CHECK(m.in_order());
+   CHECK(f.s->get_selection() == sel{4});
+   CHECK(f.s->get_select_start() == 4);
+   CHECK(f.s->get_select_end() == 4);
+   CHECK(f.di->insertion_pos() == -1);
+   CHECK(!f.di->is_tracking());
+}
 
-      // The rows follow the new order.
-      CHECK(f.cell(5).top == f.cell(0).top);
-      CHECK(f.cell(6).top == f.cell(0).top);
-      CHECK(f.cell(4).top == f.cell(3).bottom);
-   }
-   SECTION("to the end of a row that is not the last")
-   {
-      fixture f{7};
-      mover m{f, "abcdefg"};
-      f.click(6);
-      f.drag(6, f.right_of(2));
-      f.relayout();
-      CHECK(m.pos == 3);
-      CHECK(m.data == "abcgdef");
-      CHECK(m.in_order());
-      CHECK(f.s->get_selection() == sel{3});
-   }
+TEST_CASE("flow drop inserter: moving several items to the last row"
+ , "[flow_drag_and_drop]")
+{
+   fixture f{7};
+   mover m{f, "abcdefg"};
+   f.click(1);
+   f.click(2, mod_shift);
+   f.drag(2, f.left_of(6));
+   f.relayout();
+   CHECK(m.pos == 6);
+   CHECK(m.indices == sel{1, 2});
+   CHECK(m.data == "adefbcg");
+   CHECK(m.in_order());
+   CHECK(f.s->get_selection() == sel{4, 5});
+   CHECK(f.s->get_select_start() == 4);
+   CHECK(f.s->get_select_end() == 5);
+}
+
+TEST_CASE("flow drop inserter: moving several items up two rows"
+ , "[flow_drag_and_drop]")
+{
+   fixture f{7};
+   mover m{f, "abcdefg"};
+   f.click(5);
+   f.click(6, mod_shift);
+   f.drag(6, f.left_of(1));
+   f.relayout();
+   CHECK(m.pos == 1);
+   CHECK(m.indices == sel{5, 6});
+   CHECK(m.data == "afgbcde");
+   CHECK(m.in_order());
+   CHECK(f.s->get_selection() == sel{1, 2});
+
+   // The rows follow the new order.
+   CHECK(f.cell(5).top == f.cell(0).top);
+   CHECK(f.cell(6).top == f.cell(0).top);
+   CHECK(f.cell(4).top == f.cell(3).bottom);
+}
+
+TEST_CASE("flow drop inserter: moving to the end of a row, not the last"
+ , "[flow_drag_and_drop]")
+{
+   fixture f{7};
+   mover m{f, "abcdefg"};
+   f.click(6);
+   f.drag(6, f.right_of(2));
+   f.relayout();
+   CHECK(m.pos == 3);
+   CHECK(m.data == "abcgdef");
+   CHECK(m.in_order());
+   CHECK(f.s->get_selection() == sel{3});
 }
 
 TEST_CASE("flow drop inserter: move passes an item position"

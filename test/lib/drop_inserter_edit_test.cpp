@@ -877,60 +877,61 @@ TEST_CASE("drop inserter undo: a move", "[drop_inserter_undo]")
    CHECK(!f.tv.view_.has_redo());
 }
 
-TEST_CASE("drop inserter undo: a move of scattered items"
+TEST_CASE("drop inserter undo: scattered items moved, around the position"
  , "[drop_inserter_undo]")
 {
-   SECTION("around the position")
-   {
-      // b and e to before d: one run before the position, one after.
-      list_fixture f{"abcdefg"};
-      f.click(1);
-      f.click(4, mod_action);
-      REQUIRE(f.selection() == sel{1, 4});
-      f.drag(4, f.above(3));
-      REQUIRE(f.data.names == "acbedfg");
-      CHECK(f.undo());
-      CHECK(f.data.names == "abcdefg");
-      CHECK(f.data.moved.size() == 3);
-      CHECK(f.selected({1, 4}, 4, 4));
-      CHECK(f.redo());
-      CHECK(f.data.names == "acbedfg");
-      CHECK(f.selected({2, 3}, 2, 3));
-   }
-   SECTION("up, three runs")
-   {
-      list_fixture f{"abcdefgh"};
-      f.click(2);
-      f.click(4, mod_action);
-      f.click(5, mod_action);
-      f.click(7, mod_action);
-      REQUIRE(f.selection() == sel{2, 4, 5, 7});
-      f.drag(7, f.above(0));
-      REQUIRE(f.data.names == "cefhabdg");
-      CHECK(f.undo());
-      CHECK(f.data.names == "abcdefgh");
-      CHECK(f.selection() == sel{2, 4, 5, 7});
-      CHECK(f.in_step());
-      CHECK(f.redo());
-      CHECK(f.data.names == "cefhabdg");
-      CHECK(f.selection() == sel{0, 1, 2, 3});
-   }
-   SECTION("down, three runs")
-   {
-      list_fixture f{"abcdefgh"};
-      f.click(0);
-      f.click(2, mod_action);
-      f.click(3, mod_action);
-      f.click(5, mod_action);
-      REQUIRE(f.selection() == sel{0, 2, 3, 5});
-      f.drag(5, f.below(7));
-      REQUIRE(f.data.names == "begh" "acdf");
-      CHECK(f.undo());
-      CHECK(f.data.names == "abcdefgh");
-      CHECK(f.selection() == sel{0, 2, 3, 5});
-      CHECK(f.redo());
-      CHECK(f.data.names == "beghacdf");
-   }
+   // b and e to before d: one run before the position, one after.
+   list_fixture f{"abcdefg"};
+   f.click(1);
+   f.click(4, mod_action);
+   REQUIRE(f.selection() == sel{1, 4});
+   f.drag(4, f.above(3));
+   REQUIRE(f.data.names == "acbedfg");
+   CHECK(f.undo());
+   CHECK(f.data.names == "abcdefg");
+   CHECK(f.data.moved.size() == 3);
+   CHECK(f.selected({1, 4}, 4, 4));
+   CHECK(f.redo());
+   CHECK(f.data.names == "acbedfg");
+   CHECK(f.selected({2, 3}, 2, 3));
+}
+
+TEST_CASE("drop inserter undo: scattered items moved, up, three runs"
+ , "[drop_inserter_undo]")
+{
+   list_fixture f{"abcdefgh"};
+   f.click(2);
+   f.click(4, mod_action);
+   f.click(5, mod_action);
+   f.click(7, mod_action);
+   REQUIRE(f.selection() == sel{2, 4, 5, 7});
+   f.drag(7, f.above(0));
+   REQUIRE(f.data.names == "cefhabdg");
+   CHECK(f.undo());
+   CHECK(f.data.names == "abcdefgh");
+   CHECK(f.selection() == sel{2, 4, 5, 7});
+   CHECK(f.in_step());
+   CHECK(f.redo());
+   CHECK(f.data.names == "cefhabdg");
+   CHECK(f.selection() == sel{0, 1, 2, 3});
+}
+
+TEST_CASE("drop inserter undo: scattered items moved, down, three runs"
+ , "[drop_inserter_undo]")
+{
+   list_fixture f{"abcdefgh"};
+   f.click(0);
+   f.click(2, mod_action);
+   f.click(3, mod_action);
+   f.click(5, mod_action);
+   REQUIRE(f.selection() == sel{0, 2, 3, 5});
+   f.drag(5, f.below(7));
+   REQUIRE(f.data.names == "begh" "acdf");
+   CHECK(f.undo());
+   CHECK(f.data.names == "abcdefgh");
+   CHECK(f.selection() == sel{0, 2, 3, 5});
+   CHECK(f.redo());
+   CHECK(f.data.names == "beghacdf");
 }
 
 TEST_CASE("drop inserter undo: an erase", "[drop_inserter_undo]")
@@ -1015,74 +1016,75 @@ TEST_CASE("drop inserter undo: a drop", "[drop_inserter_undo]")
    CHECK(f.tv.view_.has_redo());
 }
 
-TEST_CASE("drop inserter undo: a paste", "[drop_inserter_undo]")
+TEST_CASE("drop inserter undo: a paste over the selection"
+ , "[drop_inserter_undo]")
 {
-   SECTION("over the selection")
-   {
-      list_fixture f{"abcd"};
-      f.saves();
-      set_clipboard({{"text/plain", std::string{"x\ny"}}});
-      f.select(0, 1);
-      CHECK(f.key(key_code::v, mod_action));
-      REQUIRE(f.data.names == "xycd");
-      REQUIRE(f.caret() == 2);
+   list_fixture f{"abcd"};
+   f.saves();
+   set_clipboard({{"text/plain", std::string{"x\ny"}}});
+   f.select(0, 1);
+   CHECK(f.key(key_code::v, mod_action));
+   REQUIRE(f.data.names == "xycd");
+   REQUIRE(f.caret() == 2);
 
-      // One step, the erase and the paste.
-      CHECK(f.undo());
-      CHECK(f.data.names == "abcd");
-      CHECK(f.in_step());
-      CHECK(f.selected({0, 1}, 0, 1));
-      CHECK(f.caret() == -1);
-      CHECK(!f.tv.view_.has_undo());
+   // One step, the erase and the paste.
+   CHECK(f.undo());
+   CHECK(f.data.names == "abcd");
+   CHECK(f.in_step());
+   CHECK(f.selected({0, 1}, 0, 1));
+   CHECK(f.caret() == -1);
+   CHECK(!f.tv.view_.has_undo());
 
-      CHECK(f.redo());
-      CHECK(f.data.names == "xycd");
-      CHECK(f.in_step());
-      CHECK(f.selection().empty());
-      CHECK(f.caret() == 2);
-   }
-   SECTION("at the insertion point")
-   {
-      list_fixture f{"abcd"};
-      f.saves();
-      set_clipboard({{"text/plain", std::string{"x\ny"}}});
-      f.click_at(f.gap(2));
-      CHECK(f.key(key_code::v, mod_action));
-      REQUIRE(f.data.names == "abxycd");
-      REQUIRE(f.caret() == 4);
+   CHECK(f.redo());
+   CHECK(f.data.names == "xycd");
+   CHECK(f.in_step());
+   CHECK(f.selection().empty());
+   CHECK(f.caret() == 2);
+}
 
-      // Undone, the insertion point is back where it was.
-      CHECK(f.undo());
-      CHECK(f.data.names == "abcd");
-      CHECK(f.in_step());
-      CHECK(f.selection().empty());
-      CHECK(f.caret() == 2);
+TEST_CASE("drop inserter undo: a paste at the insertion point"
+ , "[drop_inserter_undo]")
+{
+   list_fixture f{"abcd"};
+   f.saves();
+   set_clipboard({{"text/plain", std::string{"x\ny"}}});
+   f.click_at(f.gap(2));
+   CHECK(f.key(key_code::v, mod_action));
+   REQUIRE(f.data.names == "abxycd");
+   REQUIRE(f.caret() == 4);
 
-      CHECK(f.redo());
-      CHECK(f.data.names == "abxycd");
-      CHECK(f.caret() == 4);
-   }
-   SECTION("at the end")
-   {
-      list_fixture f{"abcd"};
-      f.saves();
-      set_clipboard({{"text/plain", std::string{"x"}}});
-      f.click(2);
-      f.click(2, mod_action);
-      REQUIRE(f.selection().empty());
-      CHECK(f.key(key_code::v, mod_action));
-      REQUIRE(f.data.names == "abcdx");
-      REQUIRE(f.caret() == 5);
+   // Undone, the insertion point is back where it was.
+   CHECK(f.undo());
+   CHECK(f.data.names == "abcd");
+   CHECK(f.in_step());
+   CHECK(f.selection().empty());
+   CHECK(f.caret() == 2);
 
-      CHECK(f.undo());
-      CHECK(f.data.names == "abcd");
-      CHECK(f.in_step());
-      CHECK(f.caret() == -1);
+   CHECK(f.redo());
+   CHECK(f.data.names == "abxycd");
+   CHECK(f.caret() == 4);
+}
 
-      CHECK(f.redo());
-      CHECK(f.data.names == "abcdx");
-      CHECK(f.caret() == 5);
-   }
+TEST_CASE("drop inserter undo: a paste at the end", "[drop_inserter_undo]")
+{
+   list_fixture f{"abcd"};
+   f.saves();
+   set_clipboard({{"text/plain", std::string{"x"}}});
+   f.click(2);
+   f.click(2, mod_action);
+   REQUIRE(f.selection().empty());
+   CHECK(f.key(key_code::v, mod_action));
+   REQUIRE(f.data.names == "abcdx");
+   REQUIRE(f.caret() == 5);
+
+   CHECK(f.undo());
+   CHECK(f.data.names == "abcd");
+   CHECK(f.in_step());
+   CHECK(f.caret() == -1);
+
+   CHECK(f.redo());
+   CHECK(f.data.names == "abcdx");
+   CHECK(f.caret() == 5);
 }
 
 TEST_CASE("drop inserter undo: a cut, then a paste", "[drop_inserter_undo]")
@@ -2420,68 +2422,70 @@ namespace
    point mid_y(rect r, float x) { return {x, (r.top + r.bottom) / 2}; }
 }
 
-TEST_CASE("selection look: the fill, by default", "[selection_look]")
+TEST_CASE("selection look: the default fill, in a list", "[selection_look]")
 {
    auto const fill = fill_color();
-   SECTION("a list")
-   {
-      look_fixture f{arrangement::list, 5};
-      f.select({1, 2, 3});
+   look_fixture f{arrangement::list, 5};
+   f.select({1, 2, 3});
 
-      // Around the cells of the run, and between them.
-      CHECK(is(f.at(mid_x(f.item(1), f.item(1).top + 2)), fill));
-      CHECK(is(f.at(mid_x(f.item(1), f.item(1).bottom - 2)), fill));
-      CHECK(is(f.at(mid_x(f.item(2), f.item(2).top + 2)), fill));
-      CHECK(is(f.at(mid_y(f.item(2), f.item(2).left + 2)), fill));
-      CHECK(is(f.at(mid_y(f.item(3), f.item(3).right - 2)), fill));
+   // Around the cells of the run, and between them.
+   CHECK(is(f.at(mid_x(f.item(1), f.item(1).top + 2)), fill));
+   CHECK(is(f.at(mid_x(f.item(1), f.item(1).bottom - 2)), fill));
+   CHECK(is(f.at(mid_x(f.item(2), f.item(2).top + 2)), fill));
+   CHECK(is(f.at(mid_y(f.item(2), f.item(2).left + 2)), fill));
+   CHECK(is(f.at(mid_y(f.item(3), f.item(3).right - 2)), fill));
 
-      // Not around the others, nor past the items.
-      CHECK(is(f.at(mid_x(f.item(0), f.item(0).bottom - 2)), bkd()));
-      CHECK(is(f.at(mid_x(f.item(4), f.item(4).top + 2)), bkd()));
-      CHECK(is(f.at(mid_y(f.item(2), f.items_box().right + 4)), bkd()));
+   // Not around the others, nor past the items.
+   CHECK(is(f.at(mid_x(f.item(0), f.item(0).bottom - 2)), bkd()));
+   CHECK(is(f.at(mid_x(f.item(4), f.item(4).top + 2)), bkd()));
+   CHECK(is(f.at(mid_y(f.item(2), f.items_box().right + 4)), bkd()));
 
-      // Nothing selected: nowhere.
-      f.select({});
-      CHECK(is(f.at(mid_x(f.item(1), f.item(1).bottom - 2)), bkd()));
-   }
-   SECTION("a row")
-   {
-      look_fixture f{arrangement::row, 4};
-      f.select({1, 2});
-      auto const y = (f.item(1).top + f.item(1).bottom) / 2;
-      CHECK(is(f.at({f.item(1).left + 2, y}), fill));
-      CHECK(is(f.at({f.item(1).right - 2, y}), fill));
-      CHECK(is(f.at({f.item(2).left + 2, y}), fill));
-      CHECK(is(f.at(mid_x(f.item(2), f.item(2).top + 2)), fill));
-      CHECK(is(f.at({f.item(0).right - 2, y}), bkd()));
-      CHECK(is(f.at({f.item(3).left + 2, y}), bkd()));
-   }
-   SECTION("a flow, across rows")
-   {
-      // Rows of three: a b c / d e f / g. b to e: the first row's part
-      // to the right edge, the second's from the left edge.
-      look_fixture f{arrangement::flow, 7};
-      f.select({1, 2, 3, 4});
-      REQUIRE(f.item(3).top == f.item(0).bottom);
-      auto const box = f.items_box();
-      REQUIRE(box.right > f.item(2).right + 4);
+   // Nothing selected: nowhere.
+   f.select({});
+   CHECK(is(f.at(mid_x(f.item(1), f.item(1).bottom - 2)), bkd()));
+}
 
-      // Between the rows, and between the items.
-      CHECK(is(f.at(mid_x(f.item(1), f.item(1).bottom - 2)), fill));
-      CHECK(is(f.at(mid_x(f.item(4), f.item(4).top + 2)), fill));
-      CHECK(is(f.at({f.item(1).right - 2, f.item(1).top + 10}), fill));
-      CHECK(is(f.at({f.item(3).right - 2, f.item(3).top + 10}), fill));
+TEST_CASE("selection look: the default fill, in a row", "[selection_look]")
+{
+   auto const fill = fill_color();
+   look_fixture f{arrangement::row, 4};
+   f.select({1, 2});
+   auto const y = (f.item(1).top + f.item(1).bottom) / 2;
+   CHECK(is(f.at({f.item(1).left + 2, y}), fill));
+   CHECK(is(f.at({f.item(1).right - 2, y}), fill));
+   CHECK(is(f.at({f.item(2).left + 2, y}), fill));
+   CHECK(is(f.at(mid_x(f.item(2), f.item(2).top + 2)), fill));
+   CHECK(is(f.at({f.item(0).right - 2, y}), bkd()));
+   CHECK(is(f.at({f.item(3).left + 2, y}), bkd()));
+}
 
-      // Past the end of the first row, to the right edge.
-      CHECK(is(f.at(mid_y(f.item(2), box.right - 2)), fill));
+TEST_CASE("selection look: the default fill, in a flow, across rows"
+ , "[selection_look]")
+{
+   auto const fill = fill_color();
+   // Rows of three: a b c / d e f / g. b to e: the first row's part
+   // to the right edge, the second's from the left edge.
+   look_fixture f{arrangement::flow, 7};
+   f.select({1, 2, 3, 4});
+   REQUIRE(f.item(3).top == f.item(0).bottom);
+   auto const box = f.items_box();
+   REQUIRE(box.right > f.item(2).right + 4);
 
-      // Not around a or f, nor past the end of the second row.
-      CHECK(is(f.at({f.item(0).right - 2, f.item(0).top + 10}), bkd()));
-      CHECK(is(f.at({f.item(5).left + 2, f.item(5).top + 10}), bkd()));
-      CHECK(is(f.at(mid_x(f.item(5), f.item(5).top + 2)), bkd()));
-      CHECK(is(f.at(mid_y(f.item(5), box.right - 2)), bkd()));
-      CHECK(is(f.at(mid_x(f.item(6), f.item(6).top + 2)), bkd()));
-   }
+   // Between the rows, and between the items.
+   CHECK(is(f.at(mid_x(f.item(1), f.item(1).bottom - 2)), fill));
+   CHECK(is(f.at(mid_x(f.item(4), f.item(4).top + 2)), fill));
+   CHECK(is(f.at({f.item(1).right - 2, f.item(1).top + 10}), fill));
+   CHECK(is(f.at({f.item(3).right - 2, f.item(3).top + 10}), fill));
+
+   // Past the end of the first row, to the right edge.
+   CHECK(is(f.at(mid_y(f.item(2), box.right - 2)), fill));
+
+   // Not around a or f, nor past the end of the second row.
+   CHECK(is(f.at({f.item(0).right - 2, f.item(0).top + 10}), bkd()));
+   CHECK(is(f.at({f.item(5).left + 2, f.item(5).top + 10}), bkd()));
+   CHECK(is(f.at(mid_x(f.item(5), f.item(5).top + 2)), bkd()));
+   CHECK(is(f.at(mid_y(f.item(5), box.right - 2)), bkd()));
+   CHECK(is(f.at(mid_x(f.item(6), f.item(6).top + 2)), bkd()));
 }
 
 TEST_CASE("selection look: none, and the items draw their own"

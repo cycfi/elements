@@ -230,6 +230,7 @@ namespace
    }
 
    using sel = std::vector<std::size_t>;
+   using items_t = std::vector<char>;
 }
 
 TEST_CASE("drop inserter: insertion position over cells", "[drag_and_drop]")
@@ -417,128 +418,126 @@ TEST_CASE("drop inserter: types", "[drag_and_drop]")
    CHECK(!f.di->accepts({text, {0, 0}}));
 }
 
-TEST_CASE("drop inserter: moving a single item", "[drag_and_drop]")
+TEST_CASE("drop inserter: moving one item, down", "[drag_and_drop]")
 {
-   using items_t = std::vector<char>;
-
-   SECTION("down")
-   {
-      fixture f{5};
-      items_t items = {'a', 'b', 'c', 'd', 'e'};
-      movement m;
-      record_moves(f, items, m);
-      f.select(0, 0);
-      f.drag(0, f.below(3));
-      CHECK(m.calls == 1);
-      CHECK(m.pos == 4);
-      CHECK(m.indices == sel{0});
-      CHECK(items == items_t{'b', 'c', 'd', 'a', 'e'});
-      // The position drops by one for the item before it.
-      CHECK(f.s->get_selection() == sel{3});
-      CHECK(f.s->get_select_start() == 3);
-      CHECK(f.s->get_select_end() == 3);
-      CHECK(f.di->insertion_pos() == -1);
-   }
-   SECTION("up")
-   {
-      fixture f{5};
-      items_t items = {'a', 'b', 'c', 'd', 'e'};
-      movement m;
-      record_moves(f, items, m);
-      f.select(3, 3);
-      f.drag(3, f.above(1));
-      CHECK(m.calls == 1);
-      CHECK(m.pos == 1);
-      CHECK(m.indices == sel{3});
-      CHECK(items == items_t{'a', 'd', 'b', 'c', 'e'});
-      CHECK(f.s->get_selection() == sel{1});
-      CHECK(f.s->get_select_start() == 1);
-      CHECK(f.s->get_select_end() == 1);
-   }
-   SECTION("to the end and to the start")
-   {
-      fixture f{5};
-      items_t items = {'a', 'b', 'c', 'd', 'e'};
-      movement m;
-      record_moves(f, items, m);
-      f.select(1, 1);
-      f.drag(1, f.below(4));
-      CHECK(m.pos == 5);
-      CHECK(items == items_t{'a', 'c', 'd', 'e', 'b'});
-      CHECK(f.s->get_selection() == sel{4});
-      f.select(4, 4);
-      f.drag(4, f.above(0));
-      CHECK(m.pos == 0);
-      CHECK(items == items_t{'b', 'a', 'c', 'd', 'e'});
-      CHECK(f.s->get_selection() == sel{0});
-   }
-   SECTION("released off the cells: no move")
-   {
-      // The view tracks a drag only over a cell, so there is no
-      // insertion position past the last cell.
-      fixture f{5};
-      items_t items = {'a', 'b', 'c', 'd', 'e'};
-      movement m;
-      record_moves(f, items, m);
-      f.select(1, 1);
-      f.drag(1, {30, f.row(4).bottom + 5});
-      CHECK(m.calls == 0);
-      CHECK(items == items_t{'a', 'b', 'c', 'd', 'e'});
-      CHECK(f.di->insertion_pos() == -1);
-   }
+   fixture f{5};
+   items_t items = {'a', 'b', 'c', 'd', 'e'};
+   movement m;
+   record_moves(f, items, m);
+   f.select(0, 0);
+   f.drag(0, f.below(3));
+   CHECK(m.calls == 1);
+   CHECK(m.pos == 4);
+   CHECK(m.indices == sel{0});
+   CHECK(items == items_t{'b', 'c', 'd', 'a', 'e'});
+   // The position drops by one for the item before it.
+   CHECK(f.s->get_selection() == sel{3});
+   CHECK(f.s->get_select_start() == 3);
+   CHECK(f.s->get_select_end() == 3);
+   CHECK(f.di->insertion_pos() == -1);
 }
 
-TEST_CASE("drop inserter: moving several items", "[drag_and_drop]")
+TEST_CASE("drop inserter: moving one item, up", "[drag_and_drop]")
 {
-   using items_t = std::vector<char>;
+   fixture f{5};
+   items_t items = {'a', 'b', 'c', 'd', 'e'};
+   movement m;
+   record_moves(f, items, m);
+   f.select(3, 3);
+   f.drag(3, f.above(1));
+   CHECK(m.calls == 1);
+   CHECK(m.pos == 1);
+   CHECK(m.indices == sel{3});
+   CHECK(items == items_t{'a', 'd', 'b', 'c', 'e'});
+   CHECK(f.s->get_selection() == sel{1});
+   CHECK(f.s->get_select_start() == 1);
+   CHECK(f.s->get_select_end() == 1);
+}
 
-   SECTION("down")
-   {
-      fixture f{5};
-      items_t items = {'a', 'b', 'c', 'd', 'e'};
-      movement m;
-      record_moves(f, items, m);
-      f.select(0, 1);
-      f.drag(1, f.below(3));
-      CHECK(m.pos == 4);
-      CHECK(m.indices == sel{0, 1});
-      CHECK(items == items_t{'c', 'd', 'a', 'b', 'e'});
-      // Both items lie before the position: it drops by two.
-      CHECK(f.s->get_selection() == sel{2, 3});
-      CHECK(f.s->get_select_start() == 2);
-      CHECK(f.s->get_select_end() == 3);
-   }
-   SECTION("up")
-   {
-      fixture f{5};
-      items_t items = {'a', 'b', 'c', 'd', 'e'};
-      movement m;
-      record_moves(f, items, m);
-      f.select(3, 4);
-      f.drag(4, f.above(1));
-      CHECK(m.pos == 1);
-      CHECK(m.indices == sel{3, 4});
-      CHECK(items == items_t{'a', 'd', 'e', 'b', 'c'});
-      CHECK(f.s->get_selection() == sel{1, 2});
-      CHECK(f.s->get_select_start() == 1);
-      CHECK(f.s->get_select_end() == 2);
-   }
-   SECTION("around the position")
-   {
-      // One selected item before the position, one after: only the
-      // one before it adjusts the position.
-      fixture f{6};
-      items_t items = {'a', 'b', 'c', 'd', 'e', 'f'};
-      movement m;
-      record_moves(f, items, m);
-      f.select(1, 4);
-      f.s->set_selection({1, 4});
-      f.drag(4, f.above(3));
-      CHECK(m.pos == 3);
-      CHECK(m.indices == sel{1, 4});
-      CHECK(items == items_t{'a', 'c', 'b', 'e', 'd', 'f'});
-      CHECK(f.s->get_selection() == sel{2, 3});
-   }
+TEST_CASE("drop inserter: moving one item, to the end and to the start"
+ , "[drag_and_drop]")
+{
+   fixture f{5};
+   items_t items = {'a', 'b', 'c', 'd', 'e'};
+   movement m;
+   record_moves(f, items, m);
+   f.select(1, 1);
+   f.drag(1, f.below(4));
+   CHECK(m.pos == 5);
+   CHECK(items == items_t{'a', 'c', 'd', 'e', 'b'});
+   CHECK(f.s->get_selection() == sel{4});
+   f.select(4, 4);
+   f.drag(4, f.above(0));
+   CHECK(m.pos == 0);
+   CHECK(items == items_t{'b', 'a', 'c', 'd', 'e'});
+   CHECK(f.s->get_selection() == sel{0});
+}
+
+TEST_CASE("drop inserter: moving one item, released off the cells: no move"
+ , "[drag_and_drop]")
+{
+   // The view tracks a drag only over a cell, so there is no
+   // insertion position past the last cell.
+   fixture f{5};
+   items_t items = {'a', 'b', 'c', 'd', 'e'};
+   movement m;
+   record_moves(f, items, m);
+   f.select(1, 1);
+   f.drag(1, {30, f.row(4).bottom + 5});
+   CHECK(m.calls == 0);
+   CHECK(items == items_t{'a', 'b', 'c', 'd', 'e'});
+   CHECK(f.di->insertion_pos() == -1);
+}
+
+TEST_CASE("drop inserter: moving several items, down", "[drag_and_drop]")
+{
+   fixture f{5};
+   items_t items = {'a', 'b', 'c', 'd', 'e'};
+   movement m;
+   record_moves(f, items, m);
+   f.select(0, 1);
+   f.drag(1, f.below(3));
+   CHECK(m.pos == 4);
+   CHECK(m.indices == sel{0, 1});
+   CHECK(items == items_t{'c', 'd', 'a', 'b', 'e'});
+   // Both items lie before the position: it drops by two.
+   CHECK(f.s->get_selection() == sel{2, 3});
+   CHECK(f.s->get_select_start() == 2);
+   CHECK(f.s->get_select_end() == 3);
+}
+
+TEST_CASE("drop inserter: moving several items, up", "[drag_and_drop]")
+{
+   fixture f{5};
+   items_t items = {'a', 'b', 'c', 'd', 'e'};
+   movement m;
+   record_moves(f, items, m);
+   f.select(3, 4);
+   f.drag(4, f.above(1));
+   CHECK(m.pos == 1);
+   CHECK(m.indices == sel{3, 4});
+   CHECK(items == items_t{'a', 'd', 'e', 'b', 'c'});
+   CHECK(f.s->get_selection() == sel{1, 2});
+   CHECK(f.s->get_select_start() == 1);
+   CHECK(f.s->get_select_end() == 2);
+}
+
+TEST_CASE("drop inserter: moving several items, around the position"
+ , "[drag_and_drop]")
+{
+   // One selected item before the position, one after: only the
+   // one before it adjusts the position.
+   fixture f{6};
+   items_t items = {'a', 'b', 'c', 'd', 'e', 'f'};
+   movement m;
+   record_moves(f, items, m);
+   f.select(1, 4);
+   f.s->set_selection({1, 4});
+   f.drag(4, f.above(3));
+   CHECK(m.pos == 3);
+   CHECK(m.indices == sel{1, 4});
+   CHECK(items == items_t{'a', 'c', 'b', 'e', 'd', 'f'});
+   CHECK(f.s->get_selection() == sel{2, 3});
 }
 
 TEST_CASE("drop inserter: escape ends a drag with no move"

@@ -138,62 +138,71 @@ namespace
       int      keys = 0;
       int      draws = 0;
    };
+
+   // A thrower filling the view, drawn once.
+   std::shared_ptr<thrower> open_thrower(test_view& tv)
+   {
+#if defined(ELEMENTS_HOST_UI_LIBRARY_HEADLESS)
+      headless::open(tv.view_);
+#endif
+      auto t = share(thrower{});
+      tv.view_.content(hold(t));
+      tv.view_.layout();
+      tv.draw();
+      return t;
+   }
 }
 
-TEST_CASE("view canvas: an event that throws leaves the view working",
-   "[view_canvas]")
+TEST_CASE("view canvas: a click that throws leaves the view working"
+   , "[view_canvas]")
 {
    test_view tv{extent{100, 100}};
-#if defined(ELEMENTS_HOST_UI_LIBRARY_HEADLESS)
-   headless::open(tv.view_);
-#endif
-   auto t = share(thrower{});
-   tv.view_.content(hold(t));
-   tv.view_.layout();
-   tv.draw();
+   auto t = open_thrower(tv);
+   t->throws = true;
+   CHECK_THROWS(tv.view_.click(left({50, 50}, true)));
+   t->throws = false;
+   tv.view_.click(left({50, 50}, false));
+   tv.view_.click(left({50, 50}, true));
+   tv.view_.click(left({50, 50}, false));
+   // The release after the press that threw goes nowhere: nothing
+   // was tracking it.
+   CHECK(t->presses == 1);
+   CHECK(t->releases == 1);
+}
 
+TEST_CASE("view canvas: a key that throws leaves the view working"
+   , "[view_canvas]")
+{
+   test_view tv{extent{100, 100}};
+   auto t = open_thrower(tv);
    key_info const a{key_code::a, key_action::press, 0};
 
-   SECTION("a click")
-   {
-      t->throws = true;
-      CHECK_THROWS(tv.view_.click(left({50, 50}, true)));
-      t->throws = false;
-      tv.view_.click(left({50, 50}, false));
-      tv.view_.click(left({50, 50}, true));
-      tv.view_.click(left({50, 50}, false));
-      // The release after the press that threw goes nowhere: nothing
-      // was tracking it.
-      CHECK(t->presses == 1);
-      CHECK(t->releases == 1);
-   }
+   // A click gives it the focus, which the keys go to.
+   tv.view_.click(left({50, 50}, true));
+   tv.view_.click(left({50, 50}, false));
+   t->throws = true;
+   CHECK_THROWS(tv.view_.key(a));
+   t->throws = false;
+   CHECK(tv.view_.key(a));
+   CHECK(t->keys == 1);
+}
 
-   SECTION("a key")
+TEST_CASE("view canvas: a draw that throws leaves the view working"
+   , "[view_canvas]")
+{
+   test_view tv{extent{100, 100}};
+   auto t = open_thrower(tv);
+   // On a canvas that is gone once the draw is, as a host's is.
    {
-      // A click gives it the focus, which the keys go to.
-      tv.view_.click(left({50, 50}, true));
-      tv.view_.click(left({50, 50}, false));
+      offscreen_image offscr{tv.img};
+      canvas cnv{offscr.context()};
       t->throws = true;
-      CHECK_THROWS(tv.view_.key(a));
+      CHECK_THROWS(tv.view_.draw(cnv));
       t->throws = false;
-      CHECK(tv.view_.key(a));
-      CHECK(t->keys == 1);
    }
-
-   SECTION("a draw")
-   {
-      // On a canvas that is gone once the draw is, as a host's is.
-      {
-         offscreen_image offscr{tv.img};
-         canvas cnv{offscr.context()};
-         t->throws = true;
-         CHECK_THROWS(tv.view_.draw(cnv));
-         t->throws = false;
-      }
-      tv.view_.click(left({50, 50}, true));
-      tv.view_.click(left({50, 50}, false));
-      tv.draw();
-      CHECK(t->presses == 1);
-      CHECK(t->draws == 2);
-   }
+   tv.view_.click(left({50, 50}, true));
+   tv.view_.click(left({50, 50}, false));
+   tv.draw();
+   CHECK(t->presses == 1);
+   CHECK(t->draws == 2);
 }

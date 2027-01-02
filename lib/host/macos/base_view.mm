@@ -4,6 +4,8 @@
    Distributed under the MIT License (https://opensource.org/licenses/MIT)
 =============================================================================*/
 #include <elements/base_view.hpp>
+#include <elements/subview.hpp>
+#include <elements/view.hpp>
 #include <elements/support/error_handler.hpp>
 #include <artist/resources.hpp>
 #include <artist/font.hpp>
@@ -456,6 +458,7 @@ namespace
 
    bool                             _text_inserted;
    NSRect                           _text_caret;   // in view coordinates
+   bool                             _on_subview;   // pointer over one
 }
 
 - (void) set_text_caret : (NSRect) caret;
@@ -754,10 +757,20 @@ namespace
 // The C++ view is gone. A host may keep this NSView alive past it, and the
 // deferred on_open, queued in attach_notifications, may still run; it
 // checks _view. The rest stop with the C++ view: the timer is invalidated,
-// and a view out of its window gets no drawing or events.
+// and a view out of its window gets no drawing or events. The GPU context
+// goes too, and the GPU memory with it: the NSView may live on until exit,
+// past the terminate notification it no longer observes.
 - (void) elements_detach
 {
    _view = nullptr;
+#if defined(ARTIST_SKIA)
+   if (_gr_context)
+   {
+      _gr_context->releaseResourcesAndAbandonContext();
+      _gr_context.reset();
+   }
+   _metal_layer = nil;
+#endif
 }
 
 - (BOOL) canBecomeKeyView
@@ -975,7 +988,10 @@ namespace
    [[self window] setAcceptsMouseMovedEvents : YES];
    auto pos = [event locationInWindow];
    pos = [self convertPoint : pos fromView : nil];
-   _view->cursor({float(pos.x), float(pos.y)}, ph::cursor_tracking::entering);
+   ph::point const p{float(pos.x), float(pos.y)};
+   _on_subview = _view->on_subview(p);
+   if (!_on_subview)
+      _view->cursor(p, ph::cursor_tracking::entering);
    [self displayIfNeeded];
 }
 
@@ -984,15 +1000,31 @@ namespace
    [[self window] setAcceptsMouseMovedEvents : NO];
    auto pos = [event locationInWindow];
    pos = [self convertPoint : pos fromView : nil];
-   _view->cursor({float(pos.x), float(pos.y)}, ph::cursor_tracking::leaving);
+   ph::point const p{float(pos.x), float(pos.y)};
+   if (!_on_subview)
+      _view->cursor(p, ph::cursor_tracking::leaving);
+   _on_subview = false;
    [self displayIfNeeded];
 }
 
+// The tracking area covers the subviews too. Over one, the pointer has
+// left the view as far as its elements are concerned.
 - (void) mouseMoved : (NSEvent*) event
 {
    auto pos = [event locationInWindow];
    pos = [self convertPoint : pos fromView : nil];
-   _view->cursor({float(pos.x), float(pos.y)}, ph::cursor_tracking::hovering);
+   ph::point const p{float(pos.x), float(pos.y)};
+   bool const on_subview = _view->on_subview(p);
+   if (on_subview != _on_subview)
+   {
+      _on_subview = on_subview;
+      _view->cursor(p, on_subview?
+         ph::cursor_tracking::leaving : ph::cursor_tracking::entering);
+   }
+   else if (!on_subview)
+   {
+      _view->cursor(p, ph::cursor_tracking::hovering);
+   }
    [self displayIfNeeded];
    [super mouseMoved: event];
 }
@@ -1002,10 +1034,14 @@ namespace
    float delta_x = [event scrollingDeltaX];
    float delta_y = [event scrollingDeltaY];
 
+   // A subview that does not take the wheel passes it up the responder
+   // chain, here. It is not the elements' to take.
    auto pos = [event locationInWindow];
    pos = [self convertPoint:pos fromView:nil];
-   if (fabs(delta_x) > 0.0 || fabs(delta_y) > 0.0)
-      _view->scroll({delta_x, delta_y}, {float(pos.x), float(pos.y)});
+   ph::point const p{float(pos.x), float(pos.y)};
+   bool const moved = fabs(delta_x) > 0.0 || fabs(delta_y) > 0.0;
+   if (moved && !_view->on_subview(p))
+      _view->scroll({delta_x, delta_y}, p);
    [self displayIfNeeded];
 }
 
@@ -1063,6 +1099,64 @@ namespace
       return YES;
    }
    return [super performKeyEquivalent : event];
+}
+
+// The Edit menu's commands come to the first responder by selector. Each
+// reaches the view as the key it stands for, so whatever has the focus
+// handles it as it handles the key. Implementing them is also what
+// enables the menu's items.
+- (void) edit_key : (ph::key_code) key mods : (int) mods
+{
+   handle_key(_keys, *_view, {key, ph::key_action::press, mods});
+   _keys[key] = ph::key_action::release;
+}
+
+- (void) undo : (id) sender
+{
+   [self edit_key : ph::key_code::z mods : ph::mod_super | ph::mod_action];
+}
+
+- (void) redo : (id) sender
+{
+   [self edit_key : ph::key_code::z
+      mods : ph::mod_super | ph::mod_action | ph::mod_shift];
+}
+
+- (void) cut : (id) sender
+{
+   [self edit_key : ph::key_code::x mods : ph::mod_super | ph::mod_action];
+}
+
+- (void) copy : (id) sender
+{
+   [self edit_key : ph::key_code::c mods : ph::mod_super | ph::mod_action];
+}
+
+- (void) paste : (id) sender
+{
+   [self edit_key : ph::key_code::v mods : ph::mod_super | ph::mod_action];
+}
+
+- (void) delete : (id) sender
+{
+   [self edit_key : ph::key_code::backspace mods : 0];
+}
+
+- (void) selectAll : (id) sender
+{
+   [self edit_key : ph::key_code::a mods : ph::mod_super | ph::mod_action];
+}
+
+// Undo and Redo are enabled only when the view has a change to undo or
+// redo; the other Edit items always are.
+- (BOOL) validateMenuItem : (NSMenuItem*) menu_item
+{
+   auto* v = dynamic_cast<ph::view*>(_view);
+   if ([menu_item action] == @selector(undo:))
+      return v && v->has_undo();
+   if ([menu_item action] == @selector(redo:))
+      return v && v->has_redo();
+   return YES;
 }
 
 - (void) flagsChanged : (NSEvent*) event
@@ -1410,6 +1504,7 @@ namespace cycfi::elements
 
    base_view::~base_view()
    {
+      detach_subviews();
       auto ns_view = get_mac_view(host());
       [ns_view elements_detach];
       [ns_view detach_notifications];
@@ -1522,5 +1617,76 @@ namespace cycfi::elements
    {
       float dir = [[[NSUserDefaults standardUserDefaults] objectForKey:@"com.apple.swipescrolldirection"] boolValue]? +1.0f : -1.0f;
       return {dir, dir};
+   }
+}
+
+// A subview's native view: plain, and flipped like the Elements view, so
+// content put in it sits from its top left.
+#define ELEMENTS_SUBVIEW_CLASS \
+   ELEMENTS_PASTE(ELEMENTS_CLASS_PREFIX, ElementsSubview)
+
+@interface ELEMENTS_SUBVIEW_CLASS : NSView
+@end
+
+#if ELEMENTS_PASTE(ELEMENTS_CLASS_PREFIX, 1) != 1
+@compatibility_alias ElementsSubview ELEMENTS_SUBVIEW_CLASS;
+#endif
+
+@implementation ElementsSubview
+
+- (BOOL) isFlipped
+{
+   return YES;
+}
+
+@end
+
+namespace cycfi::elements::detail
+{
+   namespace
+   {
+      NSView* get_subview(host_view_handle sv)
+      {
+         return (__bridge NSView*) sv;
+      }
+
+      NSRect to_frame(rect r)
+      {
+         return NSMakeRect(r.left, r.top, r.width(), r.height());
+      }
+   }
+
+   // The handle owns the native view until destroy_subview.
+   host_view_handle make_subview(rect bounds)
+   {
+      ElementsSubview* sv =
+         [[ElementsSubview alloc] initWithFrame : to_frame(bounds)];
+      return (__bridge_retained host_view_handle) sv;
+   }
+
+   void destroy_subview(host_view_handle sv)
+   {
+      NSView* v = (__bridge_transfer NSView*) sv;
+      [v removeFromSuperview];
+   }
+
+   void attach_subview(host_view_handle parent, host_view_handle sv)
+   {
+      [get_subview(parent) addSubview : get_subview(sv)];
+   }
+
+   void detach_subview(host_view_handle sv)
+   {
+      [get_subview(sv) removeFromSuperview];
+   }
+
+   void subview_bounds(host_view_handle sv, rect bounds)
+   {
+      [get_subview(sv) setFrame : to_frame(bounds)];
+   }
+
+   void subview_visible(host_view_handle sv, bool visible)
+   {
+      [get_subview(sv) setHidden : !visible];
    }
 }

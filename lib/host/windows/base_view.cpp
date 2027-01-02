@@ -27,6 +27,8 @@
       distribution.
 =============================================================================*/
 #include <elements/base_view.hpp>
+#include <elements/subview.hpp>
+#include <elements/view.hpp>
 #include <elements/support/error_handler.hpp>
 #include <artist/canvas.hpp>
 #include <artist/resources.hpp>
@@ -712,8 +714,12 @@ namespace cycfi::elements
          pos.y = GET_Y_LPARAM(lparam);
          ScreenToClient(hwnd, &pos);
 
+         // A subview that does not take the wheel passes it up to its
+         // parent, here. It is not the elements' to take.
          float scale = get_scale_for_window(hwnd);
-         info->_vptr->scroll(dir, {pos.x / scale, pos.y / scale});
+         point const p{pos.x / scale, pos.y / scale};
+         if (!info->_vptr->on_subview(p))
+            info->_vptr->scroll(dir, p);
       }
 
       bool on_text(base_view& view, UINT message, WPARAM wparam)
@@ -942,6 +948,37 @@ namespace cycfi::elements
       };
    }
 
+   namespace detail
+   {
+      bool is_view(HWND hwnd)
+      {
+         return hwnd && GetWindowLongPtrW(hwnd, GWLP_WNDPROC)
+            == reinterpret_cast<LONG_PTR>(&WndProc);
+      }
+
+      view* as_view(HWND hwnd)
+      {
+         if (!is_view(hwnd))
+            return nullptr;
+         auto* info = get_view_info(hwnd);
+         return info? dynamic_cast<view*>(info->_vptr) : nullptr;
+      }
+
+      // A press with no release, as the menu sends no key up: the key is
+      // marked up so the next press is not taken for a repeat.
+      void view_key(HWND hwnd, key_code key, int mods)
+      {
+         if (!is_view(hwnd))
+            return;
+         if (auto* info = get_view_info(hwnd); info && info->_vptr)
+         {
+            handle_key(*info->_vptr, info->_keys
+             , {key, key_action::press, mods});
+            info->_keys[key] = key_action::release;
+         }
+      }
+   }
+
    namespace
    {
       HWND make_window(base_view* _this, host_window_handle parent, RECT bounds)
@@ -951,7 +988,9 @@ namespace cycfi::elements
          // A view on a window is its child. A view made with only a size has
          // no window to be a child of, and Windows will not create a child
          // without a parent, so it gets a hidden top-level window of its own.
-         auto style = parent? WS_CHILD | WS_VISIBLE : WS_POPUP;
+         // Its subviews are child windows, which it does not draw over.
+         auto style = (parent? WS_CHILD | WS_VISIBLE : WS_POPUP)
+            | WS_CLIPCHILDREN;
 
          HWND hwnd = CreateWindowW(
             L"ElementsView",
@@ -1017,6 +1056,7 @@ namespace cycfi::elements
       // torn down, focus leaving, a paint, the mouse, finds no view rather
       // than one that is gone. A plugin's editor is closed while its host
       // carries on, so this happens every time, not only at exit.
+      detach_subviews();
       auto info = get_view_info(_view);
       SetWindowLongPtrW(_view, GWLP_USERDATA, 0);
       KillTimer(_view, IDT_TIMER1);
@@ -1300,3 +1340,143 @@ namespace cycfi::elements
    }
 }
 
+
+// A subview's native window: a plain child of the view's window. Windows
+// makes no child without a parent, so a subview no view holds is a hidden
+// top-level window, there for content all the same. Its bounds are kept in
+// logical units and put in pixels at its parent's scale, and again when
+// that scale changes.
+namespace cycfi::elements::detail
+{
+   namespace
+   {
+      struct subview_info
+      {
+         rect  bounds;
+         bool  visible = true;
+      };
+
+      HWND get_subview(host_view_handle sv)
+      {
+         return sv;
+      }
+
+      subview_info* get_subview_info(HWND hwnd)
+      {
+         return reinterpret_cast<subview_info*>(
+            GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+      }
+
+      bool is_attached(HWND hwnd)
+      {
+         return GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_CHILD;
+      }
+
+      void place(HWND hwnd)
+      {
+         auto const& b = get_subview_info(hwnd)->bounds;
+         auto const scale = get_scale_for_window(hwnd);
+         SetWindowPos(hwnd, nullptr
+          , int(b.left * scale), int(b.top * scale)
+          , int(b.width() * scale), int(b.height() * scale)
+          , SWP_NOZORDER | SWP_NOACTIVATE);
+      }
+
+      LRESULT CALLBACK subview_proc(
+         HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam)
+      {
+         if (message == WM_DPICHANGED_AFTERPARENT && get_subview_info(hwnd))
+            place(hwnd);
+         return DefWindowProcW(hwnd, message, wparam, lparam);
+      }
+
+      constexpr auto detached_style = WS_POPUP | WS_CLIPCHILDREN;
+      constexpr auto attached_style =
+         WS_CHILD | WS_CLIPSIBLINGS | WS_CLIPCHILDREN;
+
+      // Registered under this module, as the view's class is.
+      struct init_subview_class
+      {
+         init_subview_class()
+         {
+            WNDCLASSW subview_class = {};
+            subview_class.hCursor = LoadCursor(nullptr, IDC_ARROW);
+            subview_class.hInstance = module;
+            subview_class.lpfnWndProc = subview_proc;
+            subview_class.lpszClassName = L"ElementsSubview";
+            RegisterClassW(&subview_class);
+         }
+
+         ~init_subview_class()
+         {
+            UnregisterClassW(L"ElementsSubview", module);
+         }
+
+         HINSTANCE module = this_module();
+      };
+   }
+
+   // The handle owns the native window until destroy_subview.
+   host_view_handle make_subview(rect bounds)
+   {
+      static init_subview_class init;
+      HWND hwnd = CreateWindowExW(
+         0, L"ElementsSubview", nullptr, detached_style
+       , 0, 0, 1, 1, nullptr, nullptr, init.module, nullptr);
+      if (!hwnd)
+         return nullptr;
+      SetWindowLongPtrW(hwnd, GWLP_USERDATA
+       , reinterpret_cast<LONG_PTR>(new subview_info{bounds}));
+      place(hwnd);
+      return hwnd;
+   }
+
+   void destroy_subview(host_view_handle sv)
+   {
+      auto hwnd = get_subview(sv);
+      auto* info = get_subview_info(hwnd);
+      SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+      delete info;
+      DestroyWindow(hwnd);
+   }
+
+   // Windows asks for the child style before a window gets a parent.
+   void attach_subview(host_view_handle parent, host_view_handle sv)
+   {
+      auto hwnd = get_subview(sv);
+      SetWindowLongPtrW(hwnd, GWL_STYLE, attached_style);
+      SetParent(hwnd, parent);
+      SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0
+       , SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+      place(hwnd);
+      if (get_subview_info(hwnd)->visible)
+         ShowWindow(hwnd, SW_SHOWNA);
+   }
+
+   // And for the popup style after it has none.
+   void detach_subview(host_view_handle sv)
+   {
+      auto hwnd = get_subview(sv);
+      if (!is_attached(hwnd))
+         return;
+      ShowWindow(hwnd, SW_HIDE);
+      SetParent(hwnd, nullptr);
+      SetWindowLongPtrW(hwnd, GWL_STYLE, detached_style);
+      place(hwnd);
+   }
+
+   void subview_bounds(host_view_handle sv, rect bounds)
+   {
+      auto hwnd = get_subview(sv);
+      get_subview_info(hwnd)->bounds = bounds;
+      place(hwnd);
+   }
+
+   void subview_visible(host_view_handle sv, bool visible)
+   {
+      auto hwnd = get_subview(sv);
+      get_subview_info(hwnd)->visible = visible;
+      if (is_attached(hwnd))
+         ShowWindow(hwnd, visible? SW_SHOWNA : SW_HIDE);
+   }
+}

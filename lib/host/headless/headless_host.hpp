@@ -24,12 +24,21 @@ namespace cycfi::elements
 
    struct host_view
    {
+      using view_list = std::vector<host_view*>;
+
       extent               size;
       float                scale = 1;
       point                cursor_position;
       std::vector<rect>    invalidated;      // refresh areas, in order asked
       std::optional<rect>  text_caret;       // the caret last reported
       host_window*         window = nullptr;
+
+      // Subviews (see subview.hpp): a subview keeps its parent, bounds
+      // and visibility, a parent its subviews from back to front.
+      host_view*           parent = nullptr;
+      view_list            children;
+      rect                 bounds;
+      bool                 visible = true;
    };
 }
 

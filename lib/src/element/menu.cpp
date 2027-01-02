@@ -385,9 +385,14 @@ namespace cycfi::elements
    }
 
    // Enter on the selected item: open its submenu, or pick it, closing
-   // every menu it was reached through.
+   // every menu it was reached through. An item in no menu, a bar's
+   // title, leaves Enter to the others: while a bar's menu is open, the
+   // menu has the keys.
    bool basic_menu_item_element::pick(context const& ctx)
    {
+      if (!find_parent<basic_popup_element*>(ctx))
+         return false;
+
       auto* selected = selected_item(ctx);
       if (selected && selected->_menu)
       {
@@ -407,8 +412,12 @@ namespace cycfi::elements
 
    // Escape: close the menu the item is in. A submenu's item stays
    // selected in the menu it was opened from, for the keys that follow.
+   // An item in no menu, a bar's title, leaves Escape to the others.
    bool basic_menu_item_element::back_out(context const& ctx)
    {
+      if (!find_parent<basic_popup_element*>(ctx))
+         return false;
+
       if (auto* selected = selected_item(ctx))
          selected->select(false);
 

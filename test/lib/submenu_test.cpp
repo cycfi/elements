@@ -651,6 +651,43 @@ TEST_CASE("submenu: with nothing focused, nothing is after a menu closes", "[sub
    CHECK(f.typed().empty());
 }
 
+TEST_CASE("submenu: with no menu open, a bar leaves Escape and Enter alone"
+   , "[submenu]")
+{
+   for (auto key : {key_code::escape, key_code::enter})
+   {
+      INFO("key " << int(key));
+      focus_fixture f;
+      auto& v = f.tv.view_;
+      auto const base = f.layers();
+      auto const k = key_info{key, key_action::press, 0};
+
+      // Tab to File, the bar's title, and open nothing: the key goes on,
+      // to the window, as any key the view does not take. (B19)
+      f.press(key_code::tab);
+      int bar_focus = -1;
+      v.in_context_do(*f.file,
+         [&](context const& ctx)
+         {
+            if (auto [c, cctx] = find_composite(ctx); c)
+               bar_focus = c->focus_index();
+         }
+      );
+      REQUIRE(bar_focus == 0);
+      REQUIRE(f.layers() == base);
+      CHECK(!v.key(k));
+      CHECK(f.layers() == base);
+
+      // With its menu open, the bar takes the key, and the menu closes.
+      click(v, center(bounds_of(v, *f.file)));
+      REQUIRE(f.layers() == base + 1);
+      CHECK(v.key(k));
+      wait(v);
+      CHECK(f.layers() == base);
+      CHECK(f.opened == 0);
+   }
+}
+
 namespace
 {
    // A bar with one title, Makers, whose menu is a list of 20 makers

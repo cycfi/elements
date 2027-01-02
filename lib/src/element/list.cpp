@@ -515,6 +515,18 @@ namespace cycfi::elements
       return r;
    }
 
+   composite_base::insertion
+   hlist::insertion_at(context const& ctx, point p) const
+   {
+      return insertion_along(ctx, p, true);
+   }
+
+   composite_base::insertion
+   hlist::insertion_of(context const& ctx, std::size_t index) const
+   {
+      return insertion_of_along(ctx, index, true);
+   }
+
    std::string list::class_name() const
    {
       return "list";

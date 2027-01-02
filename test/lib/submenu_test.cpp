@@ -925,16 +925,19 @@ TEST_CASE("menu keys: up from Rescan into the list's end, and down out of it"
    CHECK(m.selected() == "R");
 }
 
-// Into the list by the mouse: a click on a maker opens its submenu,
-// and Escape closes it, leaving the maker selected and the keys in the
-// list.
-static void enter_list(nested_menu& m, int i)
+namespace
 {
-   click(m.tv.view_, center(m.row(i)));
-   REQUIRE(m.layers() == m.base + 2);
-   m.press(key_code::escape);
-   REQUIRE(m.layers() == m.base + 1);
-   REQUIRE(m.selected() == "M" + std::to_string(i));
+   // Into the list by the mouse: a click on a maker opens its submenu,
+   // and Escape closes it, leaving the maker selected and the keys in the
+   // list.
+   void enter_list(nested_menu& m, int i)
+   {
+      click(m.tv.view_, center(m.row(i)));
+      REQUIRE(m.layers() == m.base + 2);
+      m.press(key_code::escape);
+      REQUIRE(m.layers() == m.base + 1);
+      REQUIRE(m.selected() == "M" + std::to_string(i));
+   }
 }
 
 TEST_CASE(

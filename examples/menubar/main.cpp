@@ -8,9 +8,12 @@
 using namespace cycfi::elements;
 using cycfi::artist::rgba;
 
-// Main window background color
-auto constexpr bkd_color = rgba(35, 35, 37, 255);
-auto background = box(bkd_color);
+namespace
+{
+   // Main window background color
+   auto constexpr bkd_color = rgba(35, 35, 37, 255);
+   auto background = box(bkd_color);
+}
 
 int main(int argc, char* argv[])
 {

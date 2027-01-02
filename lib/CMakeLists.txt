@@ -305,8 +305,12 @@ target_sources(elements
 
 target_include_directories(elements PUBLIC include)
 
-# What the hosts share and nothing outside the library sees.
+# What the hosts share and nothing outside the library sees, except a
+# consumer that compiles the host layer itself.
 target_include_directories(elements PRIVATE host/common/include)
+if (ELEMENTS_HOST_IN_CONSUMER)
+   target_include_directories(elements INTERFACE host/common/include)
+endif()
 target_compile_features(elements PUBLIC cxx_std_20)
 
 if(ELEMENTS_ENABLE_LTO)

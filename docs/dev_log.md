@@ -5,6 +5,165 @@ would otherwise have lived in commit bodies (commit messages are kept to a
 single subject line). Hashes are the post-rewrite short hashes on the branch
 named in the heading.
 
+## 2027-01-02 -- ascend squashed into develop (develop)
+
+**TL;DR:** The ascend branch (54 commits, 2026-12-09 to 2027-01-02) lands
+on develop as six commits, one per area. The entries below give each
+change under the squash commit that holds it.
+
+- `1b581492` Native menu bars on macOS and Windows, subviews, open and
+  save dialogs, the Edit menu's commands, Undo and Redo enabled only with a
+  step, Quit returning from run, window and Skia context lifetimes, and the
+  console strip and menubar examples.
+- `0795b2ec` Drag-and-drop insertion and reordering in lists, tiles and
+  flow (#468), and the drop inserter's editing and selection.
+  With recording, its tests read the insertion point from the recording
+  journal, since that backend draws no pixels (T23).
+- `e3c29f41` Windows windows: destroyed with the window, sized to whole
+  pixels, kept in the monitor's work area, refresh areas clipped.
+- `858b1a62` Redraws and layout on demand, the kept pictures and
+  contexts, polling on demand and the timer (B20), and the Artist pin
+  (Artist 461757f4: the drawing speedups, B10 and B12).
+  view_test expects each refreshed row as its own area, as B7 made it.
+- `1639c3cc` The fixes of 2027-01-02: B6, B9, B11, B12, B13, B14, B17,
+  B18, B22, B23.
+- `78d36af0` The 0 dB tick of a slider's marks.
+
+## 2027-01-02 -- drawing speedups, polling on demand, twelve fixes (develop)
+
+**TL;DR:** Hosts no longer poll views every millisecond: a view asks to be
+polled, and one alarm runs timed tasks on time, also on Windows (B20). With
+Artist's speedups, Ascend's drawing and events went from 73% to 19% of the
+DAW's main thread on the Windows laptop, and from 21% to 10% on the Mac.
+
+- `858b1a62` Moves the Artist pin to `461757f4`: the drawing speedups and
+  five fixes of 2027-01-01, and the canvas_layer fix (Artist B10) and the
+  test GPU context release (Artist B12) of 2027-01-02.
+- `1639c3cc` With Skia on Windows, a view whose OpenGL context failed threw
+  out of the window callback, and Windows ended the program (a DAW, in a
+  plugin). The failure is reported and the view stays empty. Fixes Elements
+  B11. No test: it needs a machine without OpenGL (checked over ssh).
+- `858b1a62` The back buffer is undefined after a swap, so what was not
+  dirty blinked. The dirty areas are drawn into a kept surface, and each
+  paint copies it all to the window. Fixes Elements B10. No test (seen on
+  screen).
+- `858b1a62` On macOS with Skia, the view keeps its picture and redraws only
+  the areas refreshed, also when AppKit asks for a larger one. Tests "kept
+  picture: a paint shows the content as it is now" and "kept picture: areas
+  far apart are each drawn" (`test/lib/kept_picture_test.cpp`,
+  Objective-C++). They fail when AppKit's larger rectangle is ignored.
+- `858b1a62` Every host polled each view on a fixed timer: 1 ms on the Mac
+  and Linux, the 15.6 ms timer tick on Windows, where timed tasks ran up to
+  that late (B20). A view now asks its host to poll it as soon as it can,
+  `base_view::poll_asap()` (private; view is its friend), when work is
+  posted to it. Each host defines it, with at most one wake on its way: the
+  Mac through the main queue, Windows with a posted message, the Linux hosts
+  with an eventfd their loops watch (`<elements/host/wake_fd.hpp>`, in a
+  private include dir, `host/common/include`), headless as nothing. Each
+  host keeps a slow net under it for what is given to a view's io context
+  directly: 60 Hz (the Mac's NSTimer, a 16 ms GLib timeout on GTK, a 16 ms
+  poll timeout on X11 and Wayland; Windows' 1 ms SetTimer, which it fires at
+  64 Hz). The Wayland loop also wakes for a held key's next repeat. The view
+  keeps what `post(duration, f)` posts in a heap (`_timed`, a private data
+  member, with its mutex), and one alarm for the process, in view.cpp, wakes
+  a view when its next task is due: a strict dispatch timer on the Mac, a
+  high resolution waitable timer on Windows, a condition variable wait on
+  Linux. `view::poll` runs what is due and sets the alarm for the next. What
+  is given to a view's io context directly is still polled by that net.
+  Fixes Elements B20. Tests in `test/lib/view_timer_test.cpp`: posted work
+  runs from the view and other threads, timers posted, set again and
+  cancelled, asking for a poll is not public, and on every host but headless
+  a task re-posted every 10 ms keeps its time (95% within 1.5 ms, none later
+  than 5 ms).
+- `858b1a62` `get_port_bounds` asks every ancestor whether it is a port, a
+  cast that fails slowly. The answer is kept by type. Test "ports page:
+  get_port_bounds as the tree changes" swaps a holder's content for a port
+  and back. It fails when an element that holds another is answered by its
+  type.
+- `858b1a62` Layout and events get their context from one kept canvas, not a
+  new one each time. Test "view canvas: a canvas lent is as new": handlers
+  that move and scale the canvas, and a layout inside a click, each find it
+  as new. It could not be made to fail: the canvas state saved around each
+  lend already resets it. It guards that. The kept canvas and the code that
+  lends it are local to view.cpp; the view keeps it as
+  `std::shared_ptr<void> _scratch`, and `with_context_do` stays a free
+  function there.
+- `858b1a62` The Direct2D context, and with it Artist's kept gradients,
+  lives in the view's info and lasts across paints. Covered by the Direct2D
+  suites.
+- `1639c3cc` Listing a missing Resources folder threw, and the host went
+  down. Fixes Elements B6. Test `no_resources_test`, run from a bundle
+  without Resources.
+- `1639c3cc` A wheel scroll also turned the knob or fader that came under
+  the pointer: `scroller_base::scroll` moved the content and passed the
+  event on. A gesture now stays with what took its first event until the
+  events stop for 100 ms, as a press's child gets the drag. Each composite
+  remembers the child that took the wheel, and a scroller whether it took
+  the gesture or passed it to its content. A scroller takes the first event
+  if it can move along the event's main axis, and keeps the gesture past its
+  end; else the event goes to the content. Private data members only: no new
+  functions or types, and no host changes. Six tests in scroller_test, with
+  real timing; five fail before the fix ("a knob where nothing can scroll
+  takes the wheel" passes either way). The two-slider wheel test in
+  sliders_test now pauses between its two gestures.
+  `scroller_base::scroll_into_view` sets the scroller's position itself
+  rather than calling `scroll()`, so the lock sees only the wheel: through
+  `scroll()`, within 100 ms of a gesture the content took, it did not scroll
+  and moved the control under the pointer instead (B23). Test "scrolling
+  into view right after a gesture the knob took": fails before, passes
+  after.
+- `1639c3cc` A wheel outside a menu goes up the chain, and a menu that
+  scrolls closes its submenu. Fixes Elements B13. Test in submenu_test; it
+  pauses 150 ms before its wheel event, a new gesture.
+- `1639c3cc` `scroll_into_view` no longer scrolls along an axis where the
+  part already reaches both edges. A click in a scrolled menu moved the
+  list, and a click in a nested scroller scrolled the outer one to the top.
+  Fixes Elements B14 and B9. Tests "submenu: a click in a scrolled list of a
+  menu leaves the list" and "scroller: a click inside leaves an outer
+  scroller".
+- `1639c3cc` Fixes Elements B17. Test in submenu_test.
+- `1639c3cc` Fixes Elements B18. Test in submenu_test.
+- `78d36af0` Test "marks page: the 0 dB tick is longer and heavier".
+- `1639c3cc` The Wayland host kept its pointer, keyboard, text input and
+  drag and drop focus on a view after the view was destroyed, and a later
+  leave event called into it (B22). The view's destructor now clears them.
+  Test "wayland: a view gone with the focus is not told it lost it" in
+  `test/lib/linux_host_test.cpp`: it crashed 5 of 5 runs before.
+
+Tested: Mac Skia, Quartz and Cairo, all passing; headless all but the
+known `view_test.cpp:154`. Windows laptop Direct2D and Skia, 623/623.
+Linux, Ubuntu VM: Wayland 620/621, X11 622/623, GTK3 on X11 616/617; the
+one failure on each is the 10 ms timer test's bounds on a VM, to be
+measured on the Linux laptop. Open: the Direct2D timer test failed 2 of 10
+runs on the laptop (one 151 ms stall) and 1 of 5 minimized.
+
+## 2026-12-31 -- redraws and layout on demand (develop)
+
+**TL;DR:** a refresh of many small areas, such as a console's meters,
+redraws only those areas, and geometry is worked out when the view lays
+out, not at every draw. Ascend's console in REAPER on the Windows laptop
+went from all of the main thread to 4.3 ms a frame.
+
+- `858b1a62` `element::refresh_each(ctx, targets)` refreshes each of a list
+  of elements met in one walk of the tree. `view::refresh_pending` uses it
+  for every pending refresh, so past four of them it no longer refreshes
+  the whole view (B7).
+- `858b1a62` On Windows each rect of the update region is clipped to and
+  drawn on its own, up to 32, so meters spread across a window do not
+  redraw the controls in their bounding box.
+- `858b1a62` The Direct2D target is made with
+  `D2D1_PRESENT_OPTIONS_RETAIN_CONTENTS`: a paint draws over the last frame,
+  which `PRESENT_OPTIONS_NONE` may discard.
+- `858b1a62` Ports and scrollers keep their content's limits from
+  `layout()` and only shift the content as they scroll; a layer keeps its
+  children's limits; the view works out its limits in `content()` and
+  `layout()`, not in `draw()` (B8). Before, each of the 18 areas of a frame
+  laid out the whole console again. The rule this adds: what changes an
+  element's size calls `view.layout()`. The list and the text box do so
+  themselves, posting it when their size changes, as the flow already did.
+  Checked with the List, ActiveList and TextEdit examples on the Mac, and
+  Ascend's console on Windows.
+
 ## 2026-12-30 -- macOS CI on a local Mac, Artist with libunibreak 8.0.1 (develop)
 
 **TL;DR:** develop's macOS CI moves from GitHub, which is short of macOS
@@ -20,6 +179,56 @@ to the commit whose libunibreak passes the Intel sanitizers.
   manual runs, and the macOS Sanitize jobs are gone.
 - Tested: the six macOS Sanitize jobs as Intel builds, on that Artist, all
   pass.
+
+## 2026-12-13 -- drop inserter editing (develop)
+
+**TL;DR:** the drop inserter, behind the list, row and flow arrangers,
+gets undo and redo, cut, copy and paste, and a text editor's insertion
+point between items. A horizontal list can size each cell to its own
+content. The new names are provisional.
+
+- `1b581492` On macOS, the Edit menu's Undo, Redo, Cut, Copy, Paste, Delete
+  and Select All reach the view as their keys, so whatever has the focus
+  handles them as it handles the keys, and the items are enabled.
+- `0795b2ec` `composite_base::insertion_of(ctx, index)` is the reverse of
+  `insertion_at`: the line of the gap before item `index`, or after the
+  last, for lists, rows, tiles and flows. A flow puts a row's first gap at
+  the start of that row, as a caret at the start of a line.
+- `0795b2ec` `basic_hcell_sizing_composer` (`hsized_cell_composer`) gives
+  each cell of a horizontal list its own width, measured by composing its
+  element, for every cell on each layout: for short lists. The fixed
+  composers measure the first cell only. Long lists with varying sizes are
+  #469.
+- `0795b2ec` The drop inserter:
+  - `on_copy(indices)` makes the payload for copy and cut, and for undoing
+    erases and drops; `on_paste(info, ix)` inserts one. `on_drop` is
+    deprecated, and used when `on_paste` is unset. Moves, erases, drops and
+    pastes are undoable through `view::add_undo`.
+  - Paste replaces a selection, else inserts at the insertion point, else
+    appends. The insertion point, a gap index, is enabled when
+    `on_paste` or `on_context` is set. A click
+    within 3 px of a gap, or on empty space, places it; the arrows move it,
+    and shift with the arrows or a click extends a selection from it.
+  - Over a gap the cursor is a crosshair, except with shift held; for a
+    second after an edit there is no hover. Edits scroll the insertion
+    point or selection into view, as the text box does.
+  - The arrangers use all of it; a right click on a gap opens a menu of
+    names to insert. ListArranger's sample paths are absolute, since the
+    pasteboard drops relative file URLs. HListArranger sizes its cells to
+    their names.
+- `0795b2ec` The inserter draws the selection, under the items, and a
+  selected draggable inside one draws none. The default is one fill over
+  each run of adjacent items as a text editor's selection, with no gaps
+  between items or rows.
+- `0795b2ec` The API trimmed to what apps use: `on_place`, `on_activate`,
+  `clear_undo`, `paste(view&)`, `on_draw_selection` and the other
+  highlight looks are gone, and the insertion point, hover, copy and cut
+  accessors are private. The tests observe them through pixels, the
+  cursor, the keys and the clipboard. `hilite` picks the selection's look:
+  `region` (the default), drawn as one path so rows meet with no seam;
+  `box`, a frame and a light fill around each item, for drawn items such
+  as icons; `none`, for items that draw their own from their draggable's
+  `is_selected()`.
 
 ## 2026-12-07 -- 1.1 beta 1 (develop; tagged v1.1.0-beta.1)
 

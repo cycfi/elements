@@ -11,10 +11,21 @@
 #include <elements/view.hpp>
 #include <chrono>
 #include <cmath>
+#include <string>
 #include <thread>
 
 using namespace cycfi::elements;
 using namespace cycfi::elements::test;
+
+#if defined(ELEMENTS_HOST_UI_LIBRARY_GTK)
+// From GDK and GObject, which the GTK host links; the tests have no GTK
+// include path.
+extern "C"
+{
+   void* gdk_display_get_default(void);
+   char const* g_type_name_from_instance(void* instance);
+}
+#endif
 
 namespace
 {
@@ -107,6 +118,16 @@ TEST_CASE("window page: the size stays within the limits", "[window_page]")
 #if !defined(ELEMENTS_HOST_UI_LIBRARY_WAYLAND)
 TEST_CASE("window page: the position is the top left, on the screen", "[window_page]")
 {
+#if defined(ELEMENTS_HOST_UI_LIBRARY_GTK)
+   // Nor has GTK on Wayland (B25).
+   auto display = gdk_display_get_default();
+   if (display
+      && g_type_name_from_instance(display) == std::string{"GdkWaylandDisplay"})
+   {
+      WARN("GTK on Wayland has no window positions: nothing was checked");
+      return;
+   }
+#endif
    window win{"", window::standard, rect{20, 20, 340, 260}};
    win.position({100, 120});
    CHECK(position_is(win, {100, 120}));

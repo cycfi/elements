@@ -143,7 +143,7 @@ TEST_CASE("window page: the styles", "[window_page]")
       | window::miniaturizable | window::resizable));
 }
 
-#if defined(_WIN32)
+#if defined(ELEMENTS_HOST_UI_LIBRARY_WIN32)
 TEST_CASE("window page: a window is gone once destroyed", "[window_page]")
 {
    HWND hwnd = nullptr;

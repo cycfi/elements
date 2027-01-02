@@ -5,6 +5,30 @@ would otherwise have lived in commit bodies (commit messages are kept to a
 single subject line). Hashes are the post-rewrite short hashes on the branch
 named in the heading.
 
+## 2027-01-02 -- menu bar keys and window placement fixes (develop)
+
+**TL;DR:** A menu bar title with no menu open leaves Escape and Enter to
+the window, and on Windows a window is no longer sized onto, and scaled
+for, another monitor.
+
+- `e9fb49f9` `basic_menu_item_element::back_out` and `pick` took Escape and
+  Enter for a bar title in no popup, so an app's Escape or Enter hotkey
+  could not fire. An item in no popup now leaves both to the others; while
+  a bar's menu is open, the menu has the keys. Test "submenu: with no menu
+  open, a bar leaves Escape and Enter alone" failed before the fix at
+  `CHECK(!v.key(k))`, for each key. Mac Quartz and Skia, Windows Direct2D
+  and Skia, Linux x11, wayland and gtk3 pass, but for the failures known
+  apart from it (B16, B21, B25 and Linux timing). Elements B19.
+- `36c1f510` `keep_on_screen` in the Windows host moved an oversized window
+  to the monitor its frame covered most, and WM_DPICHANGED then scaled it
+  past every screen (1.4x from 125% to 175%). It now keeps the window on
+  the monitor it is on (`MonitorFromWindow`). The titled window test now
+  makes an app itself, as only an app makes the process per-monitor DPI
+  aware, so it fails alone, not only after other tests. With a 4K monitor
+  at 175% as the secondary: before, run alone, `7289 <= 5760` and
+  `1102 <= 1004` failed; after, Direct2D 623/624 (the one, docs missing
+  from the copy, passes with it) and Skia 624/624. Elements B16.
+
 ## 2027-01-02 -- ascend squashed into develop (develop)
 
 **TL;DR:** The ascend branch (54 commits, 2026-12-09 to 2027-01-02) lands
